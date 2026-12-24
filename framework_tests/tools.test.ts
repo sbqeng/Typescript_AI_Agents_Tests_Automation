@@ -1,0 +1,88 @@
+import path from 'node:path';
+import type { JSONReport } from '@playwright/test/reporter';
+import { describe, expect, it } from 'vitest';
+import { parseTriage } from '../agents/debugger';
+import { extractCode } from '../agents/executor';
+import { DEFAULT_CLOUD_MODEL, DEFAULT_LOCAL_MODEL, makeModel, modelSpec } from '../config';
+import { readablePath } from '../tools/filesystem';
+import { loadSkill } from '../tools/skills';
+import { testsOutline } from '../tools/source_index';
+import { isEnvironmentFailure, parseReport } from '../tools/test_runner';
+
+const ROOT = path.resolve(__dirname, '..');
+
+describe('skills', () => {
+  it('fills the page-objects index from the real source', () => {
+    const skill = loadSkill(ROOT, 'page-objects');
+    expect(skill).toContain('`login(username: string, password: string): Promise<void>` — Fill credentials');
+    expect(skill).toContain('`logout(): Promise<LoginPage>`');
+    expect(skill).toContain('`loggedInInventoryPage: InventoryPage`');
+    expect(skill).toContain('randomCheckoutInfo(): CheckoutInfo');
+    expect(skill).not.toContain('{{');
+    expect(skill).not.toContain('loadLocators');
+  });
+
+  it('outlines the existing tests with their case ids', () => {
+    expect(testsOutline(ROOT)).toContain('TestLogin › test_invalid_login_shows_error [locked_out, wrong_password');
+  });
+});
+
+describe('readablePath', () => {
+  it('allows src and tests', () => expect(readablePath(ROOT, 'src/pages/login_page.ts')).toMatch(/login_page\.ts$/));
+  it.each(['package.json', '../', 'src/../config.ts', '/etc/passwd'])('refuses %s', (p) => {
+    expect(() => readablePath(ROOT, p)).toThrow('outside src/ and tests/');
+  });
+});
+
+describe('model selection', () => {
+  it('defaults to the cloud, and --local switches every role', () => {
+    expect(modelSpec('planner', {}, {})).toBe(DEFAULT_CLOUD_MODEL);
+    expect(modelSpec('planner', { local: true }, { AGENT_MODEL: 'anthropic:x' })).toBe(DEFAULT_LOCAL_MODEL);
+  });
+  it('lets one role override the rest', () => {
+    const env = { AGENT_MODEL: 'anthropic:a', AGENT_EXECUTOR_MODEL: 'ollama:qwen3.5:2b' };
+    expect(modelSpec('executor', { local: true }, env)).toBe('ollama:qwen3.5:2b');
+    expect(modelSpec('debugger', {}, env)).toBe('anthropic:a');
+  });
+  it('needs no API key by default', () => expect(makeModel(DEFAULT_CLOUD_MODEL, {})).toMatchObject({ provider: 'claude-code', modelId: 'sonnet' }));
+  it('fails clearly without a key or with an unknown provider', () => {
+    expect(() => makeModel('anthropic:x', {})).toThrow('needs ANTHROPIC_API_KEY');
+    expect(() => makeModel('gpt', {})).toThrow('Unknown model "gpt"');
+  });
+});
+
+describe('reading agent answers', () => {
+  it('takes the last complete code block', () => {
+    expect(extractCode('a\n```ts\nold\n```\nb\n```ts\nnew\n```')).toBe('new\n');
+    expect(extractCode('```ts\ncut off')).toBeUndefined();
+  });
+  it('reads a triage report, with or without markdown emphasis', () => {
+    expect(parseTriage('**CATEGORY:** APP_BUG\n**ROOT_CAUSE:** Wrong total')).toMatchObject({ category: 'APP_BUG', rootCause: 'Wrong total' });
+    expect(parseTriage('CATEGORY: TEST_DEFECT\nROOT_CAUSE: x\nCHANGE: y\n```ts\ncode\n```')).toMatchObject({ change: 'y', code: 'code\n' });
+    expect(parseTriage('It looks fine to me')).toBeUndefined();
+  });
+});
+
+describe('test reports', () => {
+  const report = (overrides: object): JSONReport => ({ suites: [], errors: [], ...overrides }) as unknown as JSONReport;
+
+  it('counts passes and collects failures without colour codes', () => {
+    const run = parseReport(report({
+      suites: [{ title: 'f', specs: [], suites: [{ title: 'TestX', specs: [
+        { title: 'test_a[1]', tests: [{ status: 'expected', results: [{ status: 'passed', errors: [] }] }] },
+        { title: 'test_a[2]', tests: [{ status: 'unexpected', results: [{ status: 'failed', errors: [{ message: '\u001b[31mboom\u001b[0m' }] }] }] },
+      ] }] }],
+    }));
+    expect(run).toEqual({ passed: 1, failures: [{ title: 'TestX › test_a[2]', error: 'boom' }] });
+  });
+  it('never treats an empty or skipped run as a pass', () => {
+    expect(parseReport(report({})).failures).toHaveLength(1);
+    const skipped = { title: 't', tests: [{ status: 'skipped', results: [] }] };
+    expect(parseReport(report({ suites: [{ title: 'f', specs: [skipped] }] }))).toMatchObject({ passed: 0, failures: [{ title: 't' }] });
+  });
+  it('recognises environment failures only when all failures are environmental', () => {
+    const net = { title: 'a', error: 'net::ERR_NAME_NOT_RESOLVED' };
+    expect(isEnvironmentFailure({ passed: 0, failures: [net] })).toBe(true);
+    expect(isEnvironmentFailure({ passed: 0, failures: [net, { title: 'b', error: 'expect failed' }] })).toBe(false);
+  });
+});

@@ -1,0 +1,10 @@
+{
+  "sort_dropdown": "product-sort-container",
+  "item_names": "inventory-item-name",
+  "item_prices": "inventory-item-price",
+  "cart_badge": "shopping-cart-badge",
+  "cart_link": "shopping-cart-link",
+  "logout_link": "logout-sidebar-link",
+  "add_to_cart_button": "add-to-cart-{slug}",
+  "remove_button": "remove-{slug}"
+}

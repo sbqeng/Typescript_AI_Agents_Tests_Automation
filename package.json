@@ -1,0 +1,32 @@
+{
+  "name": "typescript-ai-agents-tests-automation",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SauceDemo test suite (Playwright + TypeScript) and the agent framework that writes, runs and debugs its tests.",
+  "scripts": {
+    "test": "playwright test",
+    "test:unit": "playwright test --grep @unit",
+    "test:api": "playwright test --grep @api",
+    "test:e2e": "playwright test --grep @e2e",
+    "typecheck": "tsc --noEmit",
+    "agent": "tsx agent.ts",
+    "debug": "tsx agent.ts --debug",
+    "test:framework": "vitest run",
+    "parity": "tsx scripts/parity.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.127",
+    "@ai-sdk/openai-compatible": "3.0.111",
+    "ai": "7.1.18",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@faker-js/faker": "10.6.0",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "allure-playwright": "3.16.0",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

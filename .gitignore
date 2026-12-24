@@ -1,0 +1,16 @@
+node_modules/
+test-results/
+playwright-report/
+allure-results/
+allure-report/
+runs/
+.env
+
+# legacy Python
+venv/
+__pycache__/
+.pytest_cache/
+
+# local
+.claude/settings.local.json
+*.log

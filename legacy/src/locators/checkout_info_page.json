@@ -1,0 +1,7 @@
+{
+  "first_name_input": "firstName",
+  "last_name_input": "lastName",
+  "postal_code_input": "postalCode",
+  "continue_button": "continue",
+  "error_message": "error"
+}

@@ -1,0 +1,7 @@
+{
+  "item_names": "inventory-item-name",
+  "item_prices": "inventory-item-price",
+  "checkout_button": "checkout",
+  "continue_shopping_button": "continue-shopping",
+  "remove_button": "remove-{slug}"
+}

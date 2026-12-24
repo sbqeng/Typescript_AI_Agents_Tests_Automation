@@ -1,0 +1,8 @@
+{
+  "item_names": "inventory-item-name",
+  "item_prices": "inventory-item-price",
+  "subtotal_label": "subtotal-label",
+  "tax_label": "tax-label",
+  "total_label": "total-label",
+  "finish_button": "finish"
+}

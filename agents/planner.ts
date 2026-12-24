@@ -1,0 +1,176 @@
+import {
+  generateText,
+  isStepCount,
+  NoObjectGeneratedError,
+  NoOutputGeneratedError,
+  Output,
+  type LanguageModel,
+  type LanguageModelUsage,
+} from 'ai';
+import { z } from 'zod';
+import { LIMITS } from '../config';
+import { readOnlyTools } from '../tools/filesystem';
+import { preloadSkills } from '../tools/skills';
+import { listTestFiles, testsOutline } from '../tools/source_index';
+import type { Triage } from './debugger';
+
+export const TestPlanSchema = z.object({
+  tier: z.enum(['unit', 'api', 'e2e']),
+  file: z.string().describe('Repo-relative path, e.g. tests/e2e/test_login.ts. Use the existing file when extending one.'),
+  describe: z.string().describe('Name of the test.describe block, e.g. TestLogin'),
+  summary: z.string().describe('One sentence: what behaviour is under test'),
+  tests: z.array(
+    z.object({
+      name: z.string().describe('e.g. test_invalid_login_shows_error'),
+      rule: z.string().describe('The rule being verified'),
+      fixtures: z.array(z.string()),
+      cases: z.array(
+        z.object({
+          id: z.string().describe('Readable snake_case id'),
+          kind: z.enum(['positive', 'negative', 'edge']),
+          input: z.string(),
+          expected: z.string(),
+        }),
+      ),
+      steps: z.array(z.string()).describe('What the test does, in order, naming exact page-object members'),
+    }),
+  ),
+  missingApi: z
+    .array(z.string())
+    .describe('Page-object members the goal needs that are NOT in the library index. Empty when nothing is missing.'),
+});
+
+export type TestPlan = z.infer<typeof TestPlanSchema>;
+
+/** Rules a plan must meet that the schema can't express. */
+export function validatePlan(plan: TestPlan): string[] {
+  const problems: string[] = [];
+  if (!new RegExp(`^tests/${plan.tier}/test_[a-z0-9_]+\\.ts$`).test(plan.file)) {
+    problems.push(`file '${plan.file}' must look like tests/${plan.tier}/test_<name>.ts`);
+  }
+  if (!/^Test[A-Z]\w*$/.test(plan.describe)) problems.push(`describe '${plan.describe}' must look like TestSomething`);
+  if (plan.tests.length === 0 && plan.missingApi.length === 0) problems.push('the plan has no tests');
+  for (const t of plan.tests) {
+    if (!/^test_[a-z0-9_]+$/.test(t.name)) problems.push(`test name '${t.name}' must look like test_some_rule`);
+    if (t.cases.length === 0) problems.push(`${t.name} has no cases`);
+  }
+  return problems;
+}
+
+export interface PlannerInput {
+  root: string;
+  model: LanguageModel;
+  goal: string;
+  /** Problems with the previous plan, when retrying. */
+  problems: string[];
+}
+
+export interface PlannerResult {
+  /** Undefined when the answer was not a readable plan. */
+  plan?: TestPlan;
+  /** The raw answer, when there is no plan. */
+  answer?: string;
+  usage?: LanguageModelUsage;
+}
+
+/** Planner: turns a plain-English goal into a typed test plan. */
+export async function runPlanner(input: PlannerInput): Promise<PlannerResult> {
+  try {
+    return await askForPlan(input);
+  } catch (error) {
+    // A malformed answer is a bad attempt to retry, not a crash. Anything else (network, key) is.
+    if (NoObjectGeneratedError.isInstance(error)) return { answer: error.text, usage: error.usage };
+    if (NoOutputGeneratedError.isInstance(error)) return {};
+    throw error;
+  }
+}
+
+async function askForPlan({ root, model, goal, problems }: PlannerInput): Promise<PlannerResult> {
+  const result = await generateText({
+    model,
+    maxOutputTokens: LIMITS.maxOutputTokens,
+    instructions: [
+      'You are the Planner agent in a test automation framework. Turn the testing goal into a concrete test plan.',
+      'Plan only what the goal asks for. If the goal says "positive", plan only positive cases; otherwise cover',
+      'positive, negative and edge cases. Name exact fixtures and page-object members from the library index.',
+      'If existing tests cover the same screen and behaviour, extend that file and describe block: list only the',
+      'tests and cases to add. You can read files under src/ and tests/, but the index below is usually enough.',
+      '',
+      preloadSkills(root, 'test-design-standard', 'page-objects'),
+      '',
+      `<existing_tests>\n${testsOutline(root)}\n</existing_tests>`,
+    ].join('\n'),
+    prompt: [
+      `Goal: ${goal}`,
+      ...(problems.length ? ['', 'Your previous plan was rejected:', ...problems.map((p) => `- ${p}`)] : []),
+    ].join('\n'),
+    tools: readOnlyTools(root),
+    stopWhen: isStepCount(LIMITS.agentSteps),
+    // Reserve the last step for the answer, so a model that keeps reading files still finishes.
+    prepareStep: ({ stepNumber }) => (stepNumber >= LIMITS.agentSteps - 1 ? { activeTools: [] } : {}),
+    output: Output.object({ schema: TestPlanSchema }),
+  });
+  return { plan: result.output, usage: result.usage };
+}
+
+/** An existing file of the same tier for the executor to imitate. */
+export function exampleFor(root: string, plan: TestPlan): string | undefined {
+  const sameTier = listTestFiles(root).filter((f) => f.startsWith(`tests/${plan.tier}/`) && f !== plan.file);
+  return sameTier.find((f) => /login|price_utils/.test(f)) ?? sameTier[0];
+}
+
+export const FixPlanSchema = z.object({
+  approved: z.boolean().describe('True only when the fix makes the test verify its own rule correctly'),
+  reason: z.string().describe('One sentence: why the fix is right, or what is wrong with it'),
+  steps: z.array(z.string()).describe('The exact changes to make, in order. Empty when not approved.'),
+});
+
+export type FixPlan = z.infer<typeof FixPlanSchema>;
+
+export interface FixPlannerInput {
+  root: string;
+  model: LanguageModel;
+  file: string;
+  test: string;
+  code: string;
+  /** How often each case failed. */
+  runs: string;
+  triage: Triage;
+  /** The debugger's proposed change. */
+  diff: string;
+}
+
+/** Planner, for an existing test: a second opinion on the debugger's fix, then the plan to apply it. */
+export async function runFixPlanner(input: FixPlannerInput): Promise<{ plan?: FixPlan; answer?: string; usage?: LanguageModelUsage }> {
+  const { root, model, file, test, code, runs, triage, diff } = input;
+  try {
+    const result = await generateText({
+      model,
+      maxOutputTokens: LIMITS.maxOutputTokens,
+      instructions: [
+        'You are the Planner agent in a test automation framework. The Debugger proposes a fix for an existing test.',
+        "Judge it against the test's rule: its name and its doc(...) text. Reject a fix that hides the failure instead",
+        'of solving it: an expected value changed only to match what the app does, a loosened assertion, a dropped step,',
+        'or a retry around a flaky action. If you approve, list the smallest exact changes. You can read files under',
+        'src/ and tests/ to verify the cause.',
+        '',
+        preloadSkills(root, 'test-design-standard', 'page-objects'),
+      ].join('\n'),
+      prompt: [
+        `Test: ${test} in ${file}\n${runs}`,
+        `The Debugger's cause: ${triage.rootCause}\nThe Debugger's change: ${triage.change}`,
+        `The proposed diff:\n${diff}`,
+        `The current file:\n\`\`\`ts\n${code}\`\`\``,
+      ].join('\n\n'),
+      tools: readOnlyTools(root),
+      stopWhen: isStepCount(LIMITS.agentSteps),
+      prepareStep: ({ stepNumber }) => (stepNumber >= LIMITS.agentSteps - 1 ? { activeTools: [] } : {}),
+      output: Output.object({ schema: FixPlanSchema }),
+    });
+    return { plan: result.output, usage: result.usage };
+  } catch (error) {
+    if (NoObjectGeneratedError.isInstance(error)) return { answer: error.text, usage: error.usage };
+    if (NoOutputGeneratedError.isInstance(error)) return {};
+    throw error;
+  }
+}
