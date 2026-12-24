@@ -4,7 +4,7 @@ A Playwright + TypeScript test suite for [saucedemo.com](https://www.saucedemo.c
 of AI agents that can plan, write, run and debug new tests for it.
 
 > [!IMPORTANT]
-> **The agents run on a Claude subscription, with no API key and no API bill.**
+> **The agents run on a Claude subscription, no API key with API bill.**
 > Give them a goal in plain English:
 >
 > ```bash
