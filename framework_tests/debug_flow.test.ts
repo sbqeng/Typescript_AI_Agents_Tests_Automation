@@ -41,6 +41,7 @@ test.describe('TestRounding', { tag: '@unit' }, () => {
 `;
 const block = (text: string): string => `\`\`\`ts\n${text}\`\`\``;
 const triage = (category: string, fix = ''): string => `CATEGORY: ${category}\nROOT_CAUSE: Because.\nCHANGE: something\n${fix}`;
+const verdict = (confirmed: boolean, reason = 'the evidence shows it'): string => JSON.stringify({ confirmed, reason });
 const review = (approved: boolean, reason = 'fits the rule'): string => JSON.stringify({ approved, reason, steps: approved ? ['change 1 to 0.8'] : [] });
 
 const failed = (n: number, passed = 0): TestRun => ({
@@ -85,12 +86,17 @@ afterEach(() => {
 const target = (): string => path.join(root, FILE);
 
 function run(
-  answers: { planner?: string[]; executor?: string[]; debugger?: string[] },
+  answers: { planner?: string[]; executor?: string[]; debugger?: string[]; verifier?: string[] },
   results: TestRun[] | RunTests,
   options: { save?: boolean; runs?: number } = {},
 ) {
   const queue = Array.isArray(results) ? [...results] : [];
-  const models = { planner: scripted(answers.planner), executor: scripted(answers.executor), debugger: scripted(answers.debugger) };
+  const models = {
+    planner: scripted(answers.planner),
+    executor: scripted(answers.executor),
+    debugger: scripted(answers.debugger),
+    verifier: scripted(answers.verifier),
+  };
   const runTests: RunTests = Array.isArray(results)
     ? async () => {
         const next = queue.shift();
@@ -143,9 +149,10 @@ describe('debugTest', () => {
   });
 
   it('tells the debugger when a test is flaky', async () => {
-    const { outcome, models } = run({ debugger: [triage('APP_BUG')] }, [failed(2, 3)]);
+    const { outcome, models } = run({ debugger: [triage('APP_BUG')], verifier: [verdict(true)] }, [failed(2, 3)]);
     expect(await outcome).toMatchObject({ status: 'app_bug', cases: [{ failed: 2, runs: 5 }] });
     expect(JSON.stringify(models.debugger.doGenerateCalls[0].prompt)).toContain('failed 2 of 5 runs (FLAKY)');
+    expect(JSON.stringify(models.verifier.doGenerateCalls[0].prompt)).toContain('failed 2 of 5 runs (FLAKY)');
   });
 
   it('sends a rejected fix and a failing fix back to the debugger', async () => {
@@ -173,6 +180,16 @@ describe('debugTest', () => {
     expect(fs.readFileSync(target(), 'utf8')).toBe(code(1));
   });
 
+  it('sends an unconfirmed verdict back to the debugger, and stops when none is confirmed', async () => {
+    const n = LIMITS.debugAttempts;
+    const { outcome, models } = run(
+      { debugger: [triage('APP_BUG'), ...Array(n - 1).fill(triage('TEST_DEFECT'))], verifier: Array(n).fill(verdict(false, 'src/ looks right')) },
+      [failed(5)],
+    );
+    expect(await outcome).toMatchObject({ status: 'not_fixed', message: expect.stringContaining('src/ looks right') });
+    expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('your verdict was not accepted: src/ looks right');
+  });
+
   it('makes the executor retry when it touches another test', async () => {
     const { outcome, models } = run({ ...GOOD, executor: [block(code(0.8, 1.7)), block(code(0.8))] }, [failed(5), GREEN]);
     expect(await outcome).toMatchObject({ status: 'proposed' });
@@ -180,7 +197,10 @@ describe('debugTest', () => {
   });
 
   it('reports a cause outside the test file, and problems that are not the test', async () => {
-    expect(await run({ debugger: [triage('TEST_DEFECT')] }, [failed(5)]).outcome).toMatchObject({ status: 'diagnosed', message: 'Because. Suggested change: something' });
+    expect(await run({ debugger: [triage('TEST_DEFECT')], verifier: [verdict(true, 'src/ is wrong')] }, [failed(5)]).outcome).toMatchObject({
+      status: 'diagnosed',
+      message: 'Because. Suggested change: something Confirmed: src/ is wrong',
+    });
     const offline = { passed: 0, failures: [{ title: 'TestRounding › test_rounds_tax[ten]', error: 'net::ERR_FAILED' }] };
     expect(await run({}, [offline]).outcome).toMatchObject({ status: 'environment' });
     const broken = { passed: 0, failures: [{ title: 'loading the test file', error: 'no tests were found' }] };

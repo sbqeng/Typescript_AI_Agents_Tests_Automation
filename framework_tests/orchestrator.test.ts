@@ -47,6 +47,7 @@ test.describe('TestRounding', { tag: '@unit' }, () => {
 `;
 const block = (text: string): string => `\`\`\`ts\n${text}\`\`\``;
 const triage = (category: string, fix = ''): string => `CATEGORY: ${category}\nROOT_CAUSE: because\nCHANGE: something\n${fix}`;
+const verdict = (confirmed: boolean, reason = 'the evidence shows it'): string => JSON.stringify({ confirmed, reason });
 
 const GREEN: TestRun = { passed: 1, failures: [] };
 const RED: TestRun = { passed: 0, failures: [{ title: 'TestRounding › test_rounds_tax[ten]', error: 'expected 1, received 0.8' }] };
@@ -84,12 +85,13 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-function run(script: { planner?: string[]; executor?: string[]; debugger?: string[] }, runs: TestRun[] | RunTests) {
+function run(script: { planner?: string[]; executor?: string[]; debugger?: string[]; verifier?: string[] }, runs: TestRun[] | RunTests) {
   const queue = Array.isArray(runs) ? [...runs] : [];
   const models = {
     planner: scripted(...(script.planner ?? [JSON.stringify(PLAN)])),
     executor: scripted(...(script.executor ?? [])),
     debugger: scripted(...(script.debugger ?? [])),
+    verifier: scripted(...(script.verifier ?? [])),
   };
   const runTests: RunTests = Array.isArray(runs) ? async () => queue.shift() ?? RED : runs;
   const log = new RunLog(root, 'round tax', (line) => lines.push(line));
@@ -107,7 +109,10 @@ describe('orchestrate', () => {
   });
 
   it('debugs a real failing test until it passes', async () => {
-    const { outcome, models } = run({ executor: [block(code(1))], debugger: [triage('TEST_DEFECT', block(code(0.8)))] }, runPlaywright);
+    const { outcome, models } = run(
+      { executor: [block(code(1))], debugger: [triage('TEST_DEFECT', block(code(0.8)))], verifier: [verdict(true)] },
+      runPlaywright,
+    );
     expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 1 });
     expect(fs.readFileSync(target(), 'utf8')).toBe(code(0.8));
     // The debugger saw Playwright's own error, not a summary.
@@ -140,17 +145,65 @@ describe('orchestrate', () => {
   it('does not run a fix that weakens the test', async () => {
     const weakened = code(1).replace('toBe(expected)', 'toBeDefined()').replace('({ subtotal, expected })', '({ subtotal })');
     const { outcome, models } = run(
-      { executor: [block(code(1))], debugger: [triage('TEST_DEFECT', block(weakened)), triage('TEST_DEFECT', block(code(0.8)))] },
+      { executor: [block(code(1))], debugger: [triage('TEST_DEFECT', block(weakened)), triage('TEST_DEFECT', block(code(0.8)))], verifier: [verdict(true)] },
       [RED, GREEN],
     );
     expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 2 });
     expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('loosened to a partial one');
   });
 
-  it.each([['APP_BUG', 'app_bug'], ['ENVIRONMENT', 'environment']])('reports %s without changing the test', async (category, status) => {
-    const { outcome } = run({ executor: [block(code(1))], debugger: [triage(category)] }, [RED]);
-    expect(await outcome).toMatchObject({ status, failures: RED.failures });
+  it('reports a site bug once the verifier confirms it, without changing the test', async () => {
+    const { outcome, models } = run({ executor: [block(code(1))], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED]);
+    expect(await outcome).toMatchObject({ status: 'app_bug', message: 'because Confirmed: received 0.8 breaks the rule', failures: RED.failures });
     expect(fs.existsSync(target())).toBe(false);
+    expect(JSON.stringify(models.verifier.doGenerateCalls[0].prompt)).toContain('the site is wrong (APP_BUG)');
+  });
+
+  it('sends a site-bug verdict the verifier does not confirm back to the debugger', async () => {
+    const { outcome, models } = run(
+      {
+        executor: [block(code(1))],
+        debugger: [triage('APP_BUG'), triage('TEST_DEFECT', block(code(0.8)))],
+        verifier: [verdict(false, 'the plan expects 0.8'), verdict(true)],
+      },
+      [RED, GREEN],
+    );
+    expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 2 });
+    expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('APP_BUG verdict was not accepted: the plan expects 0.8');
+  });
+
+  it('refuses a site-bug verdict on an error from the test code, without asking the verifier', async () => {
+    const typo = { passed: 0, failures: [{ title: 'TestRounding › test_rounds_tax[ten]', error: 'TypeError: page.addToCart is not a function' }] };
+    const { outcome, models } = run({ executor: [block(code(0.8))], debugger: [triage('APP_BUG'), triage('TEST_DEFECT', block(code(0.8)))] }, [typo, GREEN]);
+    expect(await outcome).toMatchObject({ status: 'passed' });
+    expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('every error comes from the test code');
+  });
+
+  it('accepts a network verdict only when an error shows a network problem', async () => {
+    const slow = { passed: 0, failures: [{ title: 'TestRounding › test_rounds_tax[ten]', error: 'page.goto: Timeout 30000ms exceeded' }] };
+    expect(await run({ executor: [block(code(0.8))], debugger: [triage('ENVIRONMENT')] }, [slow]).outcome).toMatchObject({ status: 'environment' });
+
+    const limit = LIMITS.debugAttempts;
+    const { outcome } = run({ executor: [block(code(1))], debugger: Array(limit).fill(triage('ENVIRONMENT')) }, [RED]);
+    expect(await outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('no failure shows one') });
+  });
+
+  it('does not run a fix that changes an expected value unless the verifier confirms it', async () => {
+    let runs = 0;
+    const { outcome, models } = run(
+      {
+        executor: [block(code(1))],
+        debugger: Array(LIMITS.debugAttempts).fill(triage('TEST_DEFECT', block(code(0.8)))),
+        verifier: Array(LIMITS.debugAttempts).fill(verdict(false, 'only matches the site')),
+      },
+      async () => {
+        runs += 1;
+        return RED;
+      },
+    );
+    expect(await outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('only matches the site') });
+    expect(runs).toBe(1);
+    expect(JSON.stringify(models.verifier.doGenerateCalls[0].prompt)).toContain('expected: 1 }  →  { subtotal: 10, expected: 0.8 }');
   });
 
   it('recognises a network failure without asking a model', async () => {
@@ -164,6 +217,13 @@ describe('orchestrate', () => {
       status: 'blocked',
       message: expect.stringContaining('InventoryPage.openMenu'),
     });
+  });
+
+  it('does not let the planner block a run on something that already exists', async () => {
+    const plan = { ...PLAN, missingApi: ['InventoryPage.logout'] };
+    const { outcome, models } = run({ planner: [JSON.stringify(plan), JSON.stringify(PLAN)], executor: [block(code(0.8))] }, [GREEN]);
+    expect(await outcome).toMatchObject({ status: 'passed' });
+    expect(JSON.stringify(models.planner.doGenerateCalls[1].prompt)).toContain('InventoryPage.logout, which already exists');
   });
 
   it('retries when the plan is not readable, and gives up cleanly at the limit', async () => {

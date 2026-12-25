@@ -84,6 +84,44 @@ export function libraryIndex(root: string): string {
   return sections.join('\n\n');
 }
 
+/** The public methods and getters of every class in the library, inherited ones included. */
+function classMembers(root: string): Map<string, Set<string>> {
+  const own = new Map<string, { parent?: string; members: string[] }>();
+  for (const dir of LIBRARY_DIRS) {
+    for (const name of fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.ts'))) {
+      const source = parse(path.join(root, dir, name));
+      for (const node of source.statements.filter(ts.isClassDeclaration)) {
+        if (!node.name) continue;
+        const members = node.members
+          .filter((m) => (ts.isMethodDeclaration(m) || ts.isGetAccessor(m)) && !isHidden(m))
+          .map((m) => m.name?.getText(source) ?? '');
+        own.set(node.name.text, { parent: node.heritageClauses?.[0]?.types[0]?.expression.getText(source), members });
+      }
+    }
+  }
+  const all = new Map<string, Set<string>>();
+  for (const name of own.keys()) {
+    const members = new Set<string>();
+    for (let c = own.get(name), depth = 0; c && depth < 10; c = c.parent ? own.get(c.parent) : undefined, depth += 1) {
+      c.members.forEach((m) => members.add(m));
+    }
+    all.set(name, members);
+  }
+  return all;
+}
+
+/**
+ * The entries of a plan's missingApi that already exist. An entry is checked only when it has the
+ * `ClassName.member` form the page-objects skill asks for; a description in words can't be.
+ */
+export function alreadyInLibrary(root: string, entries: string[]): string[] {
+  const classes = classMembers(root);
+  return entries.filter((entry) => {
+    const match = entry.trim().match(/^([A-Z]\w*)\.(\w+)(?:\(.*\))?$/);
+    return !!match && !!classes.get(match[1])?.has(match[2]);
+  });
+}
+
 export function listTestFiles(root: string): string[] {
   return ['unit', 'api', 'e2e'].flatMap((tier) => {
     const dir = path.join(root, 'tests', tier);

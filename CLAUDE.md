@@ -5,9 +5,10 @@ TypeScript + Playwright Test. Two parts:
 - **The suite** — `src/` (page objects, locators, utils, data, API client) and `tests/`, for
   `https://www.saucedemo.com`.
 - **The agents** — `agent.ts`, `agents/`, `tools/`, `skills/`, `config.ts`: a
-  planner, an executor and a debugger, run by an orchestrator (`agents/orchestrator/`: `write_flow.ts` for
-  `npm run agent`, `debug_flow.ts` for `npm run debug`), that write, run and debug tests for the
-  suite. See `agents/README.md`.
+  planner, an executor, a debugger and a verifier, run by an orchestrator (`agents/orchestrator/`:
+  `write_flow.ts` for `npm run agent`, `debug_flow.ts` for `npm run debug`, `decide.ts` for its role
+  and how it checks claims), that write, run and debug tests for the suite. See `agents/README.md`,
+  and `agents/orchestrator/README.md` for daily use, call costs and the known gaps (G1–G16).
 
 `legacy/` is the original Python version of both. Don't extend it.
 
@@ -77,5 +78,7 @@ is called. Running one file works; `file.ts:line` filters don't. Use `-g "test_n
 ## Changing the agents
 
 - No agent can write files or run commands. Only the orchestrator does, in plain code.
+- The orchestrator never acts on a claim that ends a run or changes an expected value without
+  checking it: in code where possible, with the verifier otherwise. Its rules are in `decide.ts`.
 - TypeScript is pinned to 5.x: `tools/` uses its compiler API, which TypeScript 7 removed.
 - After changing `agents/`, `tools/` or `skills/`, run `npm run test:framework`.

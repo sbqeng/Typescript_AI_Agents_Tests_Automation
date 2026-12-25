@@ -44,11 +44,15 @@ export interface DebuggerInput {
 const MAX_FAILURES = 5;
 const MAX_ERROR_CHARS = 3_000;
 
-/** Debugger: classifies a failure and, only for a test defect, proposes a corrected file. */
-export async function runDebugger({ root, model, file, context, code, failures, problems }: DebuggerInput) {
+/** Playwright's errors as an agent reads them: the first few, each cut to a readable length. */
+export function showFailures(failures: TestFailure[]): string {
   const shown = failures.slice(0, MAX_FAILURES).map((f) => `### ${f.title}\n${f.error.slice(0, MAX_ERROR_CHARS)}`);
   if (failures.length > MAX_FAILURES) shown.push(`(${failures.length - MAX_FAILURES} more failures not shown)`);
+  return shown.join('\n\n');
+}
 
+/** Debugger: classifies a failure and, only for a test defect, proposes a corrected file. */
+export async function runDebugger({ root, model, file, context, code, failures, problems }: DebuggerInput) {
   const { text, usage } = await generateText({
     model,
     maxOutputTokens: LIMITS.maxOutputTokens,
@@ -62,7 +66,7 @@ export async function runDebugger({ root, model, file, context, code, failures, 
     prompt: [
       context,
       `The current ${file}:\n\`\`\`ts\n${code}\`\`\``,
-      `Playwright reported ${failures.length} failure(s):\n${shown.join('\n\n')}`,
+      `Playwright reported ${failures.length} failure(s):\n${showFailures(failures)}`,
       ...(problems.length
         ? [`Your previous fix was not accepted:\n${problems.map((p) => `- ${p}`).join('\n')}`]
         : []),

@@ -3,11 +3,14 @@ import path from 'node:path';
 import type { LanguageModel, LanguageModelUsage } from 'ai';
 import { LIMITS, type Role } from '../../config';
 import { checkConventions, checkMatchesPlan, checkNotWeakened, checkTypes, expectationChanges } from '../../tools/checks';
+import { lineDiff } from '../../tools/diff';
 import type { RunLog } from '../../tools/run_log';
+import { alreadyInLibrary } from '../../tools/source_index';
 import { isEnvironmentFailure, runPlaywright, type RunTests, type TestFailure } from '../../tools/test_runner';
 import { runDebugger } from '../debugger';
 import { runExecutor } from '../executor';
 import { runPlanner, validatePlan, type TestPlan } from '../planner';
+import { makeJudge } from './decide';
 
 export type Status =
   | 'passed' // the test passes and is in tests/
@@ -39,10 +42,8 @@ export interface OrchestratorInput {
 }
 
 /**
- * Orchestrator: planner → executor → checks → run → (debugger → checks → run)*.
- *
- * The sequence, the retry limits, file writes and test runs are plain code. Models only plan,
- * write and diagnose, so no model can skip a step, loop, or misreport a result.
+ * Orchestrator for `npm run agent`: planner → executor → checks → run → (debugger → checks → run)*.
+ * Its role and rules are at the top of decide.ts.
  *
  * Only a passing test stays in tests/. In every other outcome, including a crash or Ctrl+C, the
  * target file is put back as it was and the attempts stay in the run folder.
@@ -70,7 +71,14 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     count(result.usage);
     if (result.plan) log.save(`plan-${attempt}.json`, result.plan);
     else log.save(`plan-${attempt}-unreadable.txt`, result.answer ?? '(no answer)');
-    planProblems = result.plan ? validatePlan(result.plan) : ['the answer was not valid JSON matching the plan schema'];
+    planProblems = result.plan
+      ? [
+          ...validatePlan(result.plan),
+          ...alreadyInLibrary(root, result.plan.missingApi).map(
+            (entry) => `missingApi lists ${entry}, which already exists in src/: use it, and list only what is really missing`,
+          ),
+        ]
+      : ['the answer was not valid JSON matching the plan schema'];
     if (planProblems.length === 0) plan = result.plan;
     else log.step('planner', `plan rejected: ${planProblems.join('; ')}`);
   }
@@ -115,6 +123,8 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   if (!code) return finish('rejected', `no version passed the checks: ${previous?.problems.slice(0, 3).join('; ')}`);
 
   // 3. Run, and debug until green or out of attempts
+  const judge = makeJudge({ root, model: models.verifier, log, count });
+  const planContext = `The plan:\n${JSON.stringify(plan, null, 2)}`;
   let keep = false;
   const restore = (): void => {
     if (keep) return;
@@ -144,12 +154,13 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
         return finish('environment', 'the network or the browser failed, not the test', detail);
       }
       if (debugAttempts >= LIMITS.debugAttempts) {
-        return finish('failed', `still failing after ${debugAttempts} debug attempts`, detail);
+        const last = problems.length ? `; last problem: ${problems[0]}` : '';
+        return finish('failed', `still failing after ${debugAttempts} debug attempts${last}`, detail);
       }
       debugAttempts += 1;
       log.step('debugger', `diagnosing (attempt ${debugAttempts}/${LIMITS.debugAttempts})`);
       const { triage, answer, usage } = await runDebugger({
-        root, model: models.debugger, file, context: `The plan:\n${JSON.stringify(plan, null, 2)}`, code, failures: result.failures, problems,
+        root, model: models.debugger, file, context: planContext, code, failures: result.failures, problems,
       });
       count(usage);
       log.save(`debugger-${debugAttempts}.md`, answer);
@@ -159,13 +170,29 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
         continue;
       }
       log.step('debugger', `${triage.category}: ${triage.rootCause}`);
-      if (triage.category === 'APP_BUG') return finish('app_bug', triage.rootCause, detail);
-      if (triage.category === 'ENVIRONMENT') return finish('environment', triage.rootCause, detail);
+      const evidence = { file, code, failures: result.failures, context: planContext };
+      if (triage.category !== 'TEST_DEFECT') {
+        const decision = await judge.verdict(triage, evidence);
+        if (!decision.accepted) {
+          problems = [`your ${triage.category} verdict was not accepted: ${decision.reason}`];
+          continue;
+        }
+        const status = triage.category === 'APP_BUG' ? 'app_bug' : 'environment';
+        return finish(status, `${triage.rootCause} Confirmed: ${decision.reason}`, detail);
+      }
 
       problems = triage.code ? check(triage.code, code) : ['the answer has no complete ```ts code block'];
       if (problems.length > 0 || !triage.code) {
         log.step('checks', `fix rejected: ${problems[0]}`);
         continue;
+      }
+      const changes = expectationChanges(code, triage.code);
+      if (changes.length > 0) {
+        const decision = await judge.fix(triage, changes, lineDiff(code, triage.code), evidence);
+        if (!decision.accepted) {
+          problems = [`your fix changes expected values, and that was not accepted: ${decision.reason}`];
+          continue;
+        }
       }
       code = triage.code;
       result = await run(code);

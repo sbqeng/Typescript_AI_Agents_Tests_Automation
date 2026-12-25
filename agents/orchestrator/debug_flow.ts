@@ -11,6 +11,7 @@ import { runDebugger } from '../debugger';
 import { runFixExecutor } from '../executor';
 import type { OrchestratorInput } from './write_flow';
 import { runFixPlanner } from '../planner';
+import { makeJudge } from './decide';
 
 export type DebugStatus =
   | 'healthy' // every run passed: nothing to fix
@@ -88,10 +89,11 @@ const distinct = (failures: TestFailure[]): TestFailure[] => [
 ];
 
 /**
- * Debug an existing test: run it N times → debugger → planner → executor → checks → run N times.
+ * Orchestrator for `npm run debug`: run the test N times → debugger → planner → executor → checks
+ * → run N times. Its role and rules are at the top of decide.ts.
  *
- * As in `orchestrate`, the order and every decision are plain code. Candidate fixes run in a
- * temporary file next to the test, so the real file is only written at the end, with `save`.
+ * Candidate fixes run in a temporary file next to the test, so the real file is only written at
+ * the end, with `save`.
  */
 export async function debugTest({ root, test, runs, save, models, log, runTests = runPlaywright }: DebugInput): Promise<DebugOutcome> {
   const target = findTest(root, test);
@@ -138,6 +140,13 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
   cases = failingCases(first, runs);
   for (const line of describeCases(cases).split('\n')) log.step('orchestrator', line);
 
+  const judge = makeJudge({ root, model: models.verifier, log, count });
+  const facts = [
+    `The test under investigation is ${target.describe} › ${name}.`,
+    `It ran ${runs} times in a row, unchanged:\n${describeCases(cases)}`,
+  ];
+  const evidence = { file, code: original, failures: distinct(first.failures), context: facts.join('\n\n') };
+
   const removeTemporary = (): void => fs.rmSync(path.join(root, temporary), { force: true });
   process.once('exit', removeTemporary);
   try {
@@ -150,12 +159,11 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
         model: models.debugger,
         file,
         code: original,
-        failures: distinct(first.failures),
+        failures: evidence.failures,
         problems,
         context: [
-          `The test under investigation is ${target.describe} › ${name}. Change nothing else in the file.`,
-          `It ran ${runs} times in a row, unchanged:\n${describeCases(cases)}`,
-          'Its rule is in its doc(...) text and name. A flaky case usually means a missing wait or an unstable value.',
+          ...facts,
+          'Change nothing else in the file. Its rule is in its doc(...) text and name. A flaky case usually means a missing wait or an unstable value.',
           'If the cause is in src/ and not in this file, answer TEST_DEFECT, say so in ROOT_CAUSE and CHANGE, and give no code block.',
         ].join('\n\n'),
       });
@@ -168,9 +176,18 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
         continue;
       }
       log.step('debugger', `${triage.category}: ${triage.rootCause}`);
-      if (triage.category === 'APP_BUG') return finish('app_bug', triage.rootCause);
-      if (triage.category === 'ENVIRONMENT') return finish('environment', triage.rootCause);
-      if (!triage.code) return finish('diagnosed', `${triage.rootCause} Suggested change: ${triage.change}`);
+      if (triage.category !== 'TEST_DEFECT' || !triage.code) {
+        // Each of these ends the run without a fix, so the orchestrator checks it first.
+        const decision = await judge.verdict(triage, evidence);
+        if (!decision.accepted) {
+          problems = [`your verdict was not accepted: ${decision.reason}`];
+          continue;
+        }
+        const confirmed = `Confirmed: ${decision.reason}`;
+        if (triage.category === 'APP_BUG') return finish('app_bug', `${triage.rootCause} ${confirmed}`);
+        if (triage.category === 'ENVIRONMENT') return finish('environment', `${triage.rootCause} ${confirmed}`);
+        return finish('diagnosed', `${triage.rootCause} Suggested change: ${triage.change} ${confirmed}`);
+      }
 
       // 3. Planner: does the fix respect the test's rule? If so, what exactly should change?
       log.step('planner', 'reviewing the proposed fix');
@@ -239,7 +256,7 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
       fs.writeFileSync(path.join(root, file), fixed);
       return finish('fixed', `${proof} and is saved in ${file}`, details);
     }
-    return finish('not_fixed', `no fix worked in ${LIMITS.debugAttempts} rounds; last problem: ${problems[0].split('\n')[0]}`);
+    return finish('not_fixed', `no fix or confirmed cause in ${LIMITS.debugAttempts} rounds; last problem: ${problems[0].split('\n')[0]}`);
   } finally {
     process.off('exit', removeTemporary);
     removeTemporary();
