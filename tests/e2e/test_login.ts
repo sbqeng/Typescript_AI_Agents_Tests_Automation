@@ -64,8 +64,17 @@ test.describe('TestLogin', { tag: '@e2e' }, () => {
       expectedError: 'Epic sadface: Username is required',
       caseName: 'both fields empty',
     }, 'empty_both'),
+    param({
+      username: `${STANDARD_USER.username}@a`,
+      password: PASSWORD,
+      expectedError: 'Epic sadface: Username and password do not match any user in this service',
+      caseName: 'email with one symbol after @',
+    }, 'email_one_symbol_after_at'),
   ], {
-    annotation: doc('Negative: locked-out, wrong, and missing-field submissions each surface their error.'),
+    annotation: doc(
+      'Negative: locked-out, wrong, and missing-field submissions each surface their error. An email-style ' +
+        'username with one character after @ is not a known account, so it gets the credentials mismatch error.',
+    ),
   }, ({ username, password, expectedError, caseName }) => async ({ loginPage }) => {
     await test.step(`1. Attempt login with ${caseName}`, async () => {
       await loginPage.login(username, password);
