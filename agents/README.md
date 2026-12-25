@@ -1,21 +1,26 @@
 # How the agents work
 
-Three AI agents plan, write and debug tests. A fourth part, the **orchestrator**, is ordinary code
-that runs them in order and makes every decision.
+Four AI agents plan, write, debug and verify tests. A fifth part, the **orchestrator**, is ordinary
+code that runs them in order and makes every decision.
 
 > [!IMPORTANT]
 > **Agents only answer. Code acts.**
 > No agent can save a file or run a command. The orchestrator checks each answer, saves the test,
 > runs Playwright and decides what happens next, so an agent can't skip a step or claim that a
-> failing test passed.
+> failing test passed. It also checks every claim that would end a run, before acting on it.
+> Its role and rules are written at the top of [decide.ts](orchestrator/decide.ts).
+
+> [!TIP]
+> **Using the agents day to day?** Start with [the orchestrator guide](orchestrator/README.md):
+> step-by-step use, how it decides, what each run costs, how to extend it, and its known gaps.
 
 **On this page**
 
 1. [Run it](#1-run-it)
 2. [The architecture](#2-the-architecture)
-3. [The four parts](#3-the-four-parts)
+3. [The five parts](#3-the-five-parts)
 4. [How Claude is called](#4-how-claude-is-called)
-5. [The checks](#5-the-checks)
+5. [The checks](#5-the-checks), and [how claims are checked](#how-the-orchestrator-checks-a-claim)
 6. [**Debug an existing test**](#6-debug-an-existing-test)
 7. [Results and the run folder](#7-results-and-the-run-folder)
 8. [Limits, time and usage](#8-limits-time-and-usage)
@@ -63,7 +68,7 @@ This is how a new test is written. Debugging an existing test has
 flowchart TD
     G([🎯 Your goal]) --> P["🧠 Planner<br/>makes a test plan"]
     P --> PC{"🔍 Check<br/>the plan"}
-    PC -->|"invalid (2 tries)"| P
+    PC -->|"invalid, or 'missing' but exists (2 tries)"| P
     PC -->|page object lacks something| B([⛔ blocked])
     PC -->|OK| E["✍️ Executor<br/>writes the test file"]
     E --> C{"🔍 Checks<br/>rules · plan · types"}
@@ -72,16 +77,24 @@ flowchart TD
     R -->|pass| OK(["✅ passed<br/>the test stays in tests/"])
     R -->|fail| D["🔧 Debugger<br/>finds the cause"]
     D -->|"the test is wrong (3 rounds)"| C2{"🔍 Checks<br/>+ not weakened"}
-    C2 -->|OK| R
+    C2 -->|"OK, same expected values"| R
+    C2 -->|"OK, expected values changed"| V2["⚖️ Verifier<br/>do they follow the rule?"]
+    V2 -->|confirmed| R
+    V2 -->|not confirmed| D
     C2 -->|problems| D
-    D -->|the app or the network is wrong| S([📣 stop and report])
+    D -->|the app or the network is wrong| CV{"🔍 Check<br/>the verdict"}
+    CV -->|contradicted| D
+    CV -->|"network: shown in the errors"| S([📣 stop and report])
+    CV -->|site bug| V1["⚖️ Verifier<br/>is the site really wrong?"]
+    V1 -->|confirmed| S
+    V1 -->|not confirmed| D
 
     classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
     classDef code fill:#fef3c7,stroke:#d97706,color:#78350f
     classDef good fill:#d1fae5,stroke:#059669,stroke-width:3px,color:#064e3b
     classDef stop fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-    class P,E,D agent
-    class PC,C,C2,R code
+    class P,E,D,V1,V2 agent
+    class PC,C,C2,CV,R code
     class OK good
     class B,S stop
 ```
@@ -92,62 +105,67 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    CLI["agent.ts<br/>the commands"] --> O["agents/orchestrator/write_flow.ts<br/>agents/orchestrator/debug_flow.ts<br/>order · retries · decisions"]
+    CLI["agent.ts<br/>the commands"] --> O["agents/orchestrator/write_flow.ts<br/>agents/orchestrator/debug_flow.ts<br/>agents/orchestrator/decide.ts<br/>order · retries · decisions"]
     CFG["config.ts<br/>models · limits"] --> CLI
     O --> P["agents/planner.ts"]
     O --> E["agents/executor.ts"]
     O --> D["agents/debugger.ts"]
-    SK["skills/*/SKILL.md<br/>instructions"] --> P & E & D
-    P & E & D --> M["tools/claude_code_model.ts<br/>runs claude -p"]
-    O --> CH["tools/checks.ts"]
+    O --> V["agents/verifier.ts"]
+    SK["skills/*/SKILL.md<br/>instructions"] --> P & E & D & V
+    P & E & D & V --> M["tools/claude_code_model.ts<br/>runs claude -p"]
+    O --> CH["tools/checks.ts<br/>tools/claims.ts"]
     O --> TR["tools/test_runner.ts<br/>runs Playwright"]
     O --> L["tools/run_log.ts<br/>writes runs/"]
 
     classDef agent fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
     classDef code fill:#fef3c7,stroke:#d97706,color:#78350f
     classDef input fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    class P,E,D agent
+    class P,E,D,V agent
     class O,CLI,CH,TR,L,M code
     class SK,CFG input
 ```
 
 ---
 
-## 3. The four parts
+## 3. The five parts
 
-The three agents are in `agents/`. The orchestrator has its own subfolder, `agents/orchestrator/`, with one file per command:
+The four agents are in `agents/`. The orchestrator has its own subfolder, `agents/orchestrator/`,
+with one file per command and one for its role and its decisions on claims:
 
 | Command | File | Order |
 |:---|:---|:---|
-| `npm run agent` | [write_flow.ts](orchestrator/write_flow.ts) | planner → executor → run → debugger, only if it fails |
-| `npm run debug` | [debug_flow.ts](orchestrator/debug_flow.ts) | run → debugger → planner → executor → run again |
+| `npm run agent` | [write_flow.ts](orchestrator/write_flow.ts) | planner → executor → run → debugger, only if it fails → verifier, only for a claim |
+| `npm run debug` | [debug_flow.ts](orchestrator/debug_flow.ts) | run → debugger → (verifier, or planner → executor → run again) |
+| Both | [decide.ts](orchestrator/decide.ts) | The orchestrator's role and rules, and how it checks a claim |
 
 > [!NOTE]
 > **`debugger.ts` is not `debug_flow.ts`.** The debugger is an agent: it reads an error and answers
 > with a cause and a fix. The debug flow is code: it runs the test, calls the agents and decides.
 
-| | 🧠 Planner | ✍️ Executor | 🔧 Debugger | ⚙️ Orchestrator |
-|:---|:---|:---|:---|:---|
-| **File** | [planner.ts](planner.ts) | [executor.ts](executor.ts) | [debugger.ts](debugger.ts) | [write_flow.ts](orchestrator/write_flow.ts), [debug_flow.ts](orchestrator/debug_flow.ts) |
-| **Uses Claude** | Yes | Yes | Yes | **No, it is code** |
-| **Gets** | Your goal, a list of existing tests | The plan, the current file, an example test | The plan, the test, Playwright's errors | Everything |
-| **Gives back** | A plan as structured data | The complete test file | A cause, and a fixed file if the test is wrong | The final result |
-| **Skills** | test-design-standard, page-objects | test-design-standard, page-objects | triage-failure, test-design-standard, page-objects | – |
-| **Can read files** | `src/`, `tests/` | No, it gets what it needs | `src/`, `tests/` | All |
-| **Can write files** | No | No | No | **Yes, only the test file and `runs/`** |
+| | 🧠 Planner | ✍️ Executor | 🔧 Debugger | ⚖️ Verifier | ⚙️ Orchestrator |
+|:---|:---|:---|:---|:---|:---|
+| **File** | [planner.ts](planner.ts) | [executor.ts](executor.ts) | [debugger.ts](debugger.ts) | [verifier.ts](verifier.ts) | [write_flow.ts](orchestrator/write_flow.ts), [debug_flow.ts](orchestrator/debug_flow.ts), [decide.ts](orchestrator/decide.ts) |
+| **Uses Claude** | Yes | Yes | Yes | Yes | **No, it is code** |
+| **Gets** | Your goal, a list of existing tests | The plan, the current file, an example test | The plan, the test, Playwright's errors | Another agent's claim, the test, its errors, a diff | Everything |
+| **Gives back** | A plan as structured data | The complete test file | A cause, and a fixed file if the test is wrong | Confirmed or not, and why | The final result |
+| **Skills** | test-design-standard, page-objects | test-design-standard, page-objects | triage-failure, test-design-standard, page-objects | triage-failure, test-design-standard, page-objects | – |
+| **Can read files** | `src/`, `tests/` | No, it gets what it needs | `src/`, `tests/` | `src/`, `tests/` | All |
+| **Can write files** | No | No | No | No | **Yes, only the test file and `runs/`** |
 
 **What each answer looks like**
 
 - **Plan:** level, file, describe name, tests, cases and steps. It also lists anything missing from
   the page objects. The exact shape is `TestPlanSchema` in [planner.ts](planner.ts).
 - **Test file:** one complete `ts` code block.
+- **Verdict:** `confirmed` and a one-sentence `reason`. The exact shape is `VerdictSchema` in
+  [verifier.ts](verifier.ts).
 - **Diagnosis:** one of three categories, each with its own next step:
 
 | Category | Meaning | What the orchestrator does |
 |:---|:---|:---|
-| `TEST_DEFECT` | The test is wrong | Checks the fix and runs it again |
-| `APP_BUG` | The site is wrong | Stops and reports |
-| `ENVIRONMENT` | Network or browser problem | Stops and reports |
+| `TEST_DEFECT` | The test is wrong | Checks the fix, has the verifier confirm any changed expected value, and runs it again |
+| `APP_BUG` | The site is wrong | Checks the errors and asks the verifier. Stops and reports if confirmed, otherwise back to the debugger |
+| `ENVIRONMENT` | Network or browser problem | Stops and reports if an error shows it, otherwise back to the debugger |
 
 ---
 
@@ -231,6 +249,23 @@ agent for the next attempt.
 
 "Not weakened" runs when a file already existed, and on every fix from the debugger.
 
+### How the orchestrator checks a claim
+
+Some answers are claims that would end a run or change what a test expects. The orchestrator
+doesn't act on them until they are checked. Code checks come first, because they cost nothing. The
+verifier agent is asked only when it takes judgement. A claim that isn't confirmed goes back to
+the agent that made it, with the reason, and uses up one of its attempts.
+
+| Claim | By | Checked by | Refused when |
+|:---|:---|:---|:---|
+| "The page objects lack X" | Planner | Code ([source_index.ts](../tools/source_index.ts)) | X already exists in `src/` |
+| "The network or browser failed" | Debugger | Code ([claims.ts](../tools/claims.ts)) | No error shows a network or browser problem |
+| "The site is wrong" | Debugger | Code, then the verifier | Every error comes from the test code, or the verifier doesn't confirm it |
+| "The cause is in `src/`" | Debugger | The verifier | The verifier finds nothing wrong in `src/` |
+| A fix changes expected values | Debugger | The verifier in `npm run agent`; the planner reviews every fix in `npm run debug` | The new values match what the site did, not the test's rule |
+
+Each verifier answer is saved as `verifier-N.json` in the run folder.
+
 > [!WARNING]
 > **What the checks can't catch:** a test that passes but checks the wrong thing. The debugger may
 > also change an expected value to match what the site does. Review every test before you keep it.
@@ -261,7 +296,9 @@ flowchart TD
     T(["🎯 test name"]) --> R1{"▶️ 1. Run it N times<br/>unchanged"}
     R1 -->|all pass| H(["✅ healthy<br/>no Claude calls"])
     R1 -->|some or all fail| D["🔧 2. Debugger<br/>cause + proposed fix"]
-    D -->|"the site, the network or src/ is wrong"| S([📣 stop and report])
+    D -->|"the site, the network or src/ is wrong"| V{"⚖️ Checks + verifier<br/>is it really?"}
+    V -->|confirmed| S([📣 stop and report])
+    V -->|not confirmed| D
     D -->|the test is wrong| P["🧠 3. Planner<br/>does the fix respect the rule?"]
     P -->|rejected| D
     P -->|"approved, with exact steps"| E["✍️ 4. Executor<br/>writes the change"]
@@ -278,7 +315,7 @@ flowchart TD
     classDef good fill:#d1fae5,stroke:#059669,stroke-width:3px,color:#064e3b
     classDef stop fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     class D,P,E agent
-    class R1,C,R2,F code
+    class R1,C,R2,F,V code
     class H,SHOW,SAVE good
     class S stop
 ```
@@ -287,12 +324,14 @@ flowchart TD
 |---:|:---|:---|
 | 1 | ⚙️ Orchestrator | Runs the test N times in a row and counts failures for each case |
 | 2 | 🔧 Debugger | Gets the errors and the counts, e.g. "failed 2 of 5 runs (FLAKY)". Names the cause and proposes a fix |
+| 2a | ⚖️ Verifier | Only when the debugger blames the site or `src/`: confirms it, or the debugger tries again. See [how a claim is checked](#how-the-orchestrator-checks-a-claim) |
 | 3 | 🧠 Planner | A second opinion. Rejects a fix that hides the failure, or approves it and lists the exact changes |
 | 4 | ✍️ Executor | Makes only those changes |
 | 5 | ⚙️ Orchestrator | Runs [the checks](#5-the-checks), and makes sure no other test in the file changed |
 | 6 | ⚙️ Orchestrator | Runs the fixed test N times. Every run must pass |
 
-After a rejected or failing fix, the debugger is told why and tries again, for up to **3 rounds**.
+After a rejected or failing fix, or a verdict that isn't confirmed, the debugger is told why and
+tries again, for up to **3 rounds**.
 The order and the decisions are code, in [debug_flow.ts](orchestrator/debug_flow.ts).
 
 > [!IMPORTANT]
@@ -331,9 +370,9 @@ the test.
 | ✅ `healthy` | Every run passed | Nothing. For a rare failure, try more `--runs` |
 | 💡 `proposed` | A fix passed every run and is shown | Review it, then use the `cp` command it prints |
 | 💾 `fixed` | The same, and saved (`--fix`) | Review the change |
-| 🔎 `diagnosed` | The cause is outside the test file, e.g. in `src/pages/` | Fix it there. Agents can't change `src/` |
-| ❌ `not_fixed` | No fix passed every run in 3 rounds | Read the run folder |
-| 🐞 `app_bug` | The debugger thinks the site is wrong | Check it yourself |
+| 🔎 `diagnosed` | The cause is outside the test file, e.g. in `src/pages/`, and the verifier confirmed it | Fix it there. Agents can't change `src/` |
+| ❌ `not_fixed` | No fix passed every run, and no other cause was confirmed, in 3 rounds | Read the run folder |
+| 🐞 `app_bug` | The debugger and the verifier both think the site is wrong | Check it yourself |
 | 🌐 `environment` | Network, browser or loading problem | Fix it, run again |
 
 > [!WARNING]
@@ -354,7 +393,7 @@ the test.
 | 📝 `invalid_plan` | No usable plan | Reword the goal |
 | 📝 `rejected` | No version passed the checks | Read the problems in the run folder |
 | ❌ `failed` | Still failing after 3 debug rounds | Read the run folder |
-| 🐞 `app_bug` | The debugger thinks the site is wrong | Check it yourself |
+| 🐞 `app_bug` | The debugger and the verifier both think the site is wrong | Check it yourself |
 | 🌐 `environment` | Network or browser problem | Fix it, run again |
 
 **Only a passing test stays in `tests/`.** Otherwise the file is put back as it was, also after a
@@ -372,6 +411,7 @@ planner's review), `proposal.ts` and `proposal.diff`:
 | `version-1.ts` | Each version that was run |
 | `report-1.json` | Playwright's report for that version |
 | `debugger-1.md` | The debugger's diagnosis |
+| `verifier-1.json` | A claim the verifier checked, and its answer |
 | `original.ts` | Your file before the run |
 | `summary.json` | Final status, failures and tokens |
 
@@ -381,16 +421,17 @@ planner's review), `proposal.ts` and `proposal.diff`:
 
 | Command | When all goes well | Most possible |
 |:---|---:|---:|
-| `npm run agent` | 2 calls | 8 calls |
+| `npm run agent` | 2 calls | 11 calls |
 | `npm run debug`, healthy test | 0 calls | 0 calls |
 | `npm run debug`, failing test | 3 calls | 12 calls |
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"pie1": "#93c5fd", "pie2": "#c4b5fd", "pie3": "#fcd34d", "pieSectionTextColor": "#111827", "pieOpacity": "1"}}}%%
-pie showData title Maximum Claude calls for npm run agent (8)
+%%{init: {"theme": "base", "themeVariables": {"pie1": "#93c5fd", "pie2": "#c4b5fd", "pie3": "#fcd34d", "pie4": "#86efac", "pieSectionTextColor": "#111827", "pieOpacity": "1"}}}%%
+pie showData title Maximum Claude calls for npm run agent (11)
     "Planner" : 2
     "Executor" : 3
     "Debugger" : 3
+    "Verifier" : 3
 ```
 
 **Where the time goes** in a real run (the 5-case cart test, 95 seconds):
@@ -425,6 +466,7 @@ At the limit the run stops with an error. Try again after the limit resets.
 | [How many retries](#change-the-limits) | `config.ts` → `LIMITS` | 5 debug rounds |
 | [How tests are written](#change-the-instructions) | `skills/*/SKILL.md` | A new naming rule |
 | [One agent's role](#change-the-instructions) | `instructions` in `agents/<agent>.ts` | "Plan at most 3 cases" |
+| [Which claims are checked](#how-the-orchestrator-checks-a-claim) | `agents/orchestrator/decide.ts`, `tools/claims.ts` | Verify every fix, not only changed values |
 | [What is enforced](#add-an-enforced-rule) | `tools/checks.ts` | Reject a pattern |
 | What agents can use | `src/pages/`, `src/data/` | Add a page-object method |
 | [The agents themselves](#add-a-new-agent) | A new file + `agents/orchestrator/write_flow.ts` | A reviewer |
@@ -454,7 +496,7 @@ The first one that is set wins:
 
 ```mermaid
 flowchart LR
-    A["AGENT_PLANNER_MODEL<br/>AGENT_EXECUTOR_MODEL<br/>AGENT_DEBUGGER_MODEL"] --> B["--local"] --> C["AGENT_MODEL"] --> D["the default<br/>in config.ts"]
+    A["AGENT_PLANNER_MODEL<br/>AGENT_EXECUTOR_MODEL<br/>AGENT_DEBUGGER_MODEL<br/>AGENT_VERIFIER_MODEL"] --> B["--local"] --> C["AGENT_MODEL"] --> D["the default<br/>in config.ts"]
 ```
 
 Larger models use more of your limits.
@@ -483,7 +525,7 @@ In [config.ts](../config.ts):
 |:---|---:|:---|
 | `planAttempts` | 2 | Tries for a valid plan |
 | `writeAttempts` | 3 | Tries for a file that passes the checks |
-| `debugAttempts` | 3 | Debug rounds, in both commands |
+| `debugAttempts` | 3 | Debug rounds, in both commands. A verdict that isn't confirmed uses one |
 | `fixWriteAttempts` | 2 | `npm run debug`: tries to write one approved fix |
 | `claudeCodeTimeoutMs` | 10 min | Longest single Claude call |
 | `testRunTimeoutMs` | 10 min | Longest Playwright run |
@@ -533,8 +575,8 @@ Example: a **reviewer** that lists what a passing test doesn't check.
 `AGENT_REVIEWER_MODEL` setting:
 
 ```ts
-export type Role = 'planner' | 'executor' | 'debugger' | 'reviewer';
-export const ROLES: Role[] = ['planner', 'executor', 'debugger', 'reviewer'];
+export type Role = 'planner' | 'executor' | 'debugger' | 'verifier' | 'reviewer';
+export const ROLES: Role[] = ['planner', 'executor', 'debugger', 'verifier', 'reviewer'];
 ```
 
 **2. Create `agents/reviewer.ts`:**

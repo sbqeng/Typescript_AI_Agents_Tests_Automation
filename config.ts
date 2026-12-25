@@ -3,8 +3,8 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
 import { claudeCodeModel } from './tools/claude_code_model';
 
-export type Role = 'planner' | 'executor' | 'debugger';
-export const ROLES: Role[] = ['planner', 'executor', 'debugger'];
+export type Role = 'planner' | 'executor' | 'debugger' | 'verifier';
+export const ROLES: Role[] = ['planner', 'executor', 'debugger', 'verifier'];
 
 /** Model specs are `<provider>:<model>`, e.g. `claude-code:sonnet` or `ollama:qwen3.5-16k`. */
 export const DEFAULT_CLOUD_MODEL = 'claude-code:sonnet';
