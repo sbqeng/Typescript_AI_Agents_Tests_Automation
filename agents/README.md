@@ -12,7 +12,7 @@ code that runs them in order and makes every decision.
 
 > [!TIP]
 > **Using the agents day to day?** Start with [the orchestrator guide](orchestrator/README.md):
-> step-by-step guide, how it decides, what each run costs, how to extend it, and its known gaps.
+> step-by-step flow, how it decides, what each run costs, how to extend it, and its known gaps.
 
 **On this page**
 
