@@ -37,6 +37,13 @@ NEVER write `if`/`else` or `switch` in the body: a test reads as a straight list
 - `test.only`, `test.skip`, `test.fixme`, `test.fail`.
 - Selectors in test files (`page.locator(...)`, `getByRole(...)`, CSS, XPath).
 - Constructing page objects (`new LoginPage(page)`) in api or e2e tests.
+- `x.page` anywhere except `expect(x.page)`. For anything else, use a page-object method.
+- Playwright's own fixtures (`page`, `context`, `browser`, `request`, `playwright`). Use the fixtures in the index.
+- `goto(...)` with a path that doesn't start with `/` in the call itself. Write ``goto(`/${path}`)`` for a path from the case data.
+- HTTP calls (`.get(...)`, `.post(...)`). Pass `backtraceApiContext` to a helper from `src/api/`.
+- `x[name]` with a variable or an expression. Write the property name, or `.at(i)` for an index. To read a different property per case, put a function in the case values.
+- `test` or `x.page` under another name, `import ... as` or `import *` from `../fixtures`, and exports.
+- Code that reaches the machine or the network, or changes built-in objects: `process`, `fetch`, `eval`, timers, `.constructor`, `.prototype`, `evaluate(...)`, file uploads and screenshots.
 
 ## Minimal template
 ```ts

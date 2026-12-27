@@ -1,6 +1,6 @@
 # Plan: a full test suite for the agents
 
-Plan written 2026-12-25. Nothing in it has been done yet.
+Plan written 2026-12-25. Phase 9 was done early, on 2026-12-27, with the phase 8 attacks it needed.
 
 **Goal:** prove, without using Claude, that every agent is called the right way, that the
 orchestrator decides correctly, and that nothing an agent writes can harm your machine. Then keep
@@ -42,8 +42,9 @@ it that way as the agents grow.
 
 ### The two holes found while planning
 
-These were found by reading the code, not by trying them. Phase 8 confirms them, and phase 9
-closes them.
+These were found by reading the code. Both were confirmed and closed on 2026-12-27: the checks now
+reject them, and `framework_tests/security/generated_code.test.ts` holds the attacks. The checks
+are a filter, so the sandbox in phase 12 is still needed against tricks nobody thought of.
 
 - **G22: generated code may run anything.** The checks block the word `Function`, but not
   `[].constructor.constructor('…')()`, which builds the same thing without the word. That code
@@ -249,6 +250,9 @@ own command.
 
 ### Phase 8: attack tests (M)
 
+**Partly done, 2026-12-27:** the attacks on generated code, in `generated_code.test.ts`. The file
+access and prompt-injection attacks are still to do.
+
 Write tests that try to get harmful code past the safeguards. At first, the ones for G22 and G23
 are **expected to fail**: they're marked `it.fails`, so the suite stays green while showing the
 hole.
@@ -268,7 +272,7 @@ the orchestrator never trusts it: whatever the text says, the same checks run.
 **Done when:** every attack has a test, and G22 and G23 are confirmed or ruled out. If ruled out,
 they're removed from the gaps.
 
-### Phase 9: close G22 and G23 (M, changes behaviour)
+### Phase 9: close G22 and G23 (M, changes behaviour) ✅ 2026-12-27
 
 1. **G22:** reject `.constructor` access, and add the timer and machine names from phase 8 to the
    forbidden list.

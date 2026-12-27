@@ -52,6 +52,9 @@ whole suite, so a hand-written test that breaks a rule fails there too. The main
 - Numbered steps: `test.step('1. ...')`, restarting at 1 in each test.
 - Positive, negative and edge cases. Negative cases assert the exact error.
 - Web-first assertions. Never `waitForTimeout`.
+- `x.page` only as `expect(x.page)`, no `x[variable]`, no HTTP calls and no built-in Playwright
+  fixtures in a test. These keep generated code from running commands or reaching other sites. The
+  lists are in `tools/checks.ts`, the attacks in `framework_tests/security/`.
 
 The test function must destructure its fixtures (`async ({ loginPage }) => ...`): Playwright
 reads that text to decide what to set up.

@@ -60,10 +60,111 @@ export function outlineTests(code: string): TestOutline {
   };
 }
 
-// Nothing a test legitimately needs, and generated code runs on your machine.
-const FORBIDDEN_GLOBALS = new Set(['require', 'process', 'eval', 'Function', 'fetch', 'globalThis', 'setTimeout']);
-const FORBIDDEN_METHODS = /^(waitForTimeout|\$|\$\$|evaluate|evaluateHandle)$/;
+// Generated code runs on your machine, and text from a web page can end up in the prompt that wrote
+// it. These lists are what a test never needs. They are exported so that framework_tests/ tests
+// every entry. They are a filter, not a sandbox: see docs/agents-test-plan.md, phase 12.
+
+/** Not allowed as any identifier. */
+export const FORBIDDEN_GLOBALS = new Set([
+  // run code, or load it
+  'require', 'eval', 'Function', 'WebAssembly', 'Worker', 'module', 'exports', 'arguments',
+  // reach the machine
+  'process', 'globalThis', 'global', 'Buffer', '__dirname', '__filename',
+  // reach the network
+  'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource',
+  // read a property without naming it
+  'Reflect', 'Proxy',
+  // run code after the test has ended
+  'setTimeout', 'setInterval', 'setImmediate', 'queueMicrotask',
+]);
+
+/** Not allowed as a member of anything: `x.name`, `x['name']` or `const { name } = x`. */
+export const FORBIDDEN_MEMBERS = new Set([
+  // lead to the Function constructor, or change built-in objects (G22)
+  'constructor', '__proto__', 'prototype', 'getPrototypeOf', 'setPrototypeOf', 'defineProperty', 'defineProperties',
+  'getOwnPropertyDescriptor', 'getOwnPropertyDescriptors', 'getOwnPropertyNames', '__lookupGetter__',
+  'prepareStackTrace', 'captureStackTrace',
+  // start a browser or a command, or leave the page under test (G23)
+  'playwright', 'browser', 'context', 'request', 'launch', 'launchServer', 'launchPersistentContext', 'connect',
+  'connectOverCDP', 'newContext', 'newPage', 'newCDPSession',
+  // send HTTP requests: the helpers in src/api/ do that (G23)
+  'get', 'post', 'put', 'patch', 'delete', 'head',
+  // run code in the browser, or replace what it loads
+  '$', '$$', '$eval', '$$eval', 'evaluate', 'evaluateAll', 'evaluateHandle', 'waitForFunction', 'addInitScript',
+  'addScriptTag', 'addStyleTag', 'setContent', 'exposeFunction', 'exposeBinding', 'route',
+  // read or write files
+  'setInputFiles', 'screenshot', 'pdf', 'saveAs', 'storageState',
+  'waitForTimeout',
+]);
 const SELECTOR_METHODS = /^(locator|getBy\w+)$/;
+
+/** `({ a: b } = x)` or `for ({ a: b } of x)`: destructuring into existing variables. */
+function isDestructuringTarget(node: ts.Node): boolean {
+  const { parent } = node;
+  if (ts.isBinaryExpression(parent)) return parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.left === node;
+  if (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) return parent.initializer === node;
+  const nested = ts.isParenthesizedExpression(parent) || ts.isArrayLiteralExpression(parent) || ts.isSpreadElement(parent);
+  return nested && isDestructuringTarget(parent);
+}
+
+/** Code that could run commands, reach other sites or touch files. Aliases are refused too, so it can't be hidden. */
+function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): string[] {
+  const problems: string[] = [];
+  const refuse = (node: ts.Node, problem: string): void => void problems.push(`${at(node)}: ${problem}`);
+  const parentCall = (node: ts.Node): ts.CallExpression | undefined => (ts.isCallExpression(node.parent) ? node.parent : undefined);
+
+  const checkMember = (node: ts.Node, name: string): void => {
+    if (FORBIDDEN_MEMBERS.has(name)) refuse(node, `${name}() is not allowed in a test`);
+    else if (name.startsWith('_')) refuse(node, `'${name}' is private; use the public page-object members`);
+    else if (name === 'page') {
+      const call = parentCall(node);
+      if (!call || call.expression.getText() !== 'expect' || call.arguments[0] !== node) {
+        refuse(node, "'page' may only be used as expect(x.page), e.g. to check the URL; use page-object methods for the rest");
+      }
+    } else if (name === 'goto') {
+      const call = parentCall(node);
+      if (call?.expression !== node || !leadingText(call.arguments[0])?.startsWith('/')) {
+        refuse(node, "goto() needs a path that starts with '/' in the call itself, e.g. goto(`/${path}`)");
+      }
+    }
+  };
+
+  walk(source, (node) => {
+    if (ts.isImportEqualsDeclaration(node)) refuse(node, "'import x = ...' is not allowed");
+    if (ts.isExportDeclaration(node)) refuse(node, 'a test file exports nothing');
+    if (ts.isImportDeclaration(node) && (node.moduleSpecifier as ts.StringLiteral).text === '../fixtures') {
+      const names = node.importClause?.namedBindings;
+      if (!names || !ts.isNamedImports(names) || node.importClause?.name || names.elements.some((e) => e.propertyName)) {
+        refuse(node, "import from '../fixtures' by name, without 'as' or '*'");
+      }
+    }
+    if (ts.isIdentifier(node)) {
+      if (FORBIDDEN_GLOBALS.has(node.text)) refuse(node, `'${node.text}' is not allowed in a test`);
+      // Under another name, test.use() could set the command that starts the browser.
+      const isName = (ts.isPropertyAccessExpression(node.parent) || ts.isPropertyAssignment(node.parent)) && node.parent.name === node;
+      if (node.text === 'test' && !isName && !ts.isImportSpecifier(node.parent)) {
+        const member = ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node ? node.parent : undefined;
+        const called = ts.isCallExpression(node.parent) || (member && parentCall(member)?.expression === member);
+        if (!called) refuse(node, "'test' may only be used as test.describe(...) and test.step(...)");
+      }
+    }
+    if (ts.isPropertyAccessExpression(node)) checkMember(node, node.name.text);
+    if (ts.isElementAccessExpression(node)) {
+      const key = node.argumentExpression;
+      if (ts.isStringLiteralLike(key)) checkMember(node, key.text);
+      else if (!ts.isNumericLiteral(key)) refuse(node, `[${key.getText()}] is not allowed; write the property name, or use .at(i) for an index`);
+    }
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+      const key = node.propertyName ?? node.name;
+      if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) checkMember(node, key.text);
+      else if (!ts.isNumericLiteral(key)) refuse(node, 'computed names are not allowed when destructuring');
+    }
+    if (ts.isObjectLiteralExpression(node) && isDestructuringTarget(node)) {
+      refuse(node, 'destructure with const { ... } = x, not into existing variables');
+    }
+  });
+  return problems;
+}
 
 /** The rules of skills/test-design-standard and skills/page-objects, enforced on the syntax tree. */
 export function checkConventions(code: string, tier: Tier): string[] {
@@ -80,10 +181,9 @@ export function checkConventions(code: string, tier: Tier): string[] {
     }
   }
 
+  problems.push(...checkSafety(source, at));
+
   walk(source, (node) => {
-    if (ts.isIdentifier(node) && FORBIDDEN_GLOBALS.has(node.text)) {
-      problems.push(`${at(node)}: '${node.text}' is not allowed in a test`);
-    }
     if (ts.isNewExpression(node) && tier !== 'unit' && /Page$/.test(node.expression.getText())) {
       problems.push(`${at(node)}: do not construct ${node.expression.getText()}; get it from a fixture or a navigation method`);
     }
@@ -98,7 +198,6 @@ export function checkConventions(code: string, tier: Tier): string[] {
     if (callee.getText().startsWith('test.') && !['test.describe', 'test.step'].includes(callee.getText())) {
       problems.push(`${at(node)}: ${callee.getText()} is not allowed`);
     }
-    if (FORBIDDEN_METHODS.test(method)) problems.push(`${at(node)}: ${method}() is not allowed in a test`);
     if (SELECTOR_METHODS.test(method) && tier !== 'unit') {
       problems.push(`${at(node)}: raw selector ${method}(); use a page-object getter or method`);
     }

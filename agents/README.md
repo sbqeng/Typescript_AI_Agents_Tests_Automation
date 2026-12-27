@@ -241,7 +241,8 @@ agent for the next attempt.
 
 | Check | Catches | In [checks.ts](../tools/checks.ts) |
 |:---|:---|:---|
-| **Rules** | Selectors, waits, loops around tests, `if/else`, wrong tags, missing steps, dangerous code | `checkConventions` |
+| **Rules** | Selectors, waits, loops around tests, `if/else`, wrong tags, missing steps | `checkConventions` |
+| **Safety** | Code that could run commands, open other sites, send requests or touch files, also under another name | `checkSafety`, part of `checkConventions` |
 | **Plan** | A planned test or case that is missing | `checkMatchesPlan` |
 | **Types** | Invented methods, wrong arguments | `checkTypes` |
 | **Not weakened** | Removed tests, cases or assertions, and exact checks made loose | `checkNotWeakened` |
@@ -269,7 +270,8 @@ Each verifier answer is saved as `verifier-N.json` in the run folder.
 > [!WARNING]
 > **What the checks can't catch:** a test that passes but checks the wrong thing. The debugger may
 > also change an expected value to match what the site does. Review every test before you keep it.
-> Blocking dangerous code guards against mistakes. It is not a security sandbox.
+> The safety check blocks the known ways to run commands or reach other sites. It is a filter, not a
+> security sandbox: a new trick could still get past it.
 
 ---
 
