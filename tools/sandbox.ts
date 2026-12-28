@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { JSONReport } from '@playwright/test/reporter';
 import { LIMITS } from '../config';
+import { shopFolder, shopProblem } from '../shop/server';
 import { parseReport, stripAnsi, type RunTests, type TestRun } from './test_runner';
 
 /**
@@ -17,11 +18,11 @@ const COMPOSE_FILE = path.join(SANDBOX_DIR, 'compose.yaml');
 const MAX_REPORT_BYTES = 50 * 1024 * 1024;
 const MAX_LOG_CHARS = 20_000;
 
-/** The pinned image, read from compose.yaml so that it is written in one place. */
-export const sandboxImage = (): string => {
-  const image = fs.readFileSync(COMPOSE_FILE, 'utf8').match(/^\s*image:\s*(\S+)/m)?.[1];
-  if (!image) throw new Error(`${COMPOSE_FILE} names no image`);
-  return image;
+/** The pinned images (Playwright, then Python), read from compose.yaml so that they are written in one place. */
+export const sandboxImages = (): string[] => {
+  const images = [...fs.readFileSync(COMPOSE_FILE, 'utf8').matchAll(/^\s*image:\s*(\S+)/gm)].map((m) => m[1]);
+  if (!images.length) throw new Error(`${COMPOSE_FILE} names no image`);
+  return images;
 };
 
 /** Why the sandbox can't run here, or undefined when it can. */
@@ -29,8 +30,9 @@ export function sandboxProblem(docker = 'docker'): string | undefined {
   const works = (...args: string[]): boolean => spawnSync(docker, args, { stdio: 'ignore', timeout: 30_000 }).status === 0;
   if (!works('info')) return 'Docker is not running, or this user may not use it.';
   if (!works('compose', 'version')) return 'Docker Compose is not installed.';
-  if (!works('image', 'inspect', sandboxImage())) return `its image is not downloaded yet (a 1 GB download, 3.7 GB on disk). Run:\n  docker pull ${sandboxImage()}`;
-  return undefined;
+  const missing = sandboxImages().filter((image) => !works('image', 'inspect', image));
+  if (missing.length) return `not all of its images are downloaded yet (Playwright takes 3.7 GB on disk, Python 75 MB). Run:\n${missing.map((image) => `  docker pull ${image}`).join('\n')}`;
+  return shopProblem();
 }
 
 /** Stops the command when the sandbox was asked for and can't run. It never runs the tests outside instead. */
@@ -59,7 +61,7 @@ const SCRIPT = 'node /sandbox/relay.mjs >/dev/null 2>&1 & timeout -k 10 "$0" nod
 export const sandboxRunner = (timeoutMs = LIMITS.testRunTimeoutMs): RunTests => async (root, file, reportPath, { grep, repeat } = {}) => {
   const project = `agents-sandbox-${randomBytes(4).toString('hex')}`;
   const compose = ['compose', '--project-name', project, '--env-file', '/dev/null', '--file', COMPOSE_FILE];
-  const env = { ...process.env, PROJECT_ROOT: fs.realpathSync(root) };
+  const env = { ...process.env, PROJECT_ROOT: fs.realpathSync(root), SHOP_FOLDER: shopFolder() };
   const started = Date.now();
   let startLog = '';
   const remove = (): void => void spawnSync('docker', [...compose, 'down', '--timeout', '0', '--volumes', '--remove-orphans'], { env, stdio: 'ignore' });

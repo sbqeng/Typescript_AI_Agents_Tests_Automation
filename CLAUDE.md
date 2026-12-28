@@ -20,6 +20,7 @@ npm test                    # all tests (uses the installed Google Chrome)
 npm run test:unit           # no browser; also test:api, test:e2e
 npm run typecheck
 npm run test:framework      # tests of the agents themselves (mock models, no usage)
+npm run shop:install        # download Mosaic Market, the next target, once; npm run shop opens it
 npm run parity              # every legacy pytest id has a TypeScript twin
 npm run agent -- "goal"     # run the agents on your Claude subscription; --local for Ollama
 npm run debug -- test_name  # run a test 5 times, diagnose it, propose a fix; --fix saves it
@@ -77,6 +78,16 @@ is called. Running one file works; `file.ts:line` filters don't. Use `-g "test_n
 
 - `src/data/users.ts` — the six fixed accounts. They are public, printed on the login page.
 - `src/data/checkout_factory.ts` — random checkout details from Faker.
+
+## Mosaic Market, the next target
+
+`shop/` starts [Mosaic Market](https://github.com/mosaic-market/mosaic-market.github.io) next to the tests, one for
+each worker (`shop/README.md`). The suite still targets SauceDemo.
+
+- Never write here why one of its tests fails or that a behaviour is unintended: no comment, document, test name or
+  commit message. The shop's own rules say so, because it measures how well failures are investigated.
+- Its failing tests stay failing. Never skip or loosen one.
+- After changing `shop/`, run `npm run test:framework` and `npm run test:sandbox`.
 
 ## Documents
 

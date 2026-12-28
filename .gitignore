@@ -4,6 +4,7 @@ playwright-report/
 allure-results/
 allure-report/
 runs/
+.shop/
 .env
 
 # legacy Python

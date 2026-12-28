@@ -17,6 +17,8 @@
     "test:framework": "vitest run",
     "test:sandbox": "vitest run --config vitest.sandbox.config.mts",
     "sandbox": "tsx scripts/test.ts --sandbox",
+    "shop": "tsx scripts/shop.ts",
+    "shop:install": "tsx scripts/shop.ts install",
     "parity": "tsx scripts/parity.ts"
   },
   "dependencies": {

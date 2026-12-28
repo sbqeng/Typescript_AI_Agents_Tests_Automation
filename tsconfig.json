@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["agent.ts", "config.ts", "agents", "tools", "src", "tests", "framework_tests", "scripts", "*.config.ts", "*.config.mts"]
+  "include": ["agent.ts", "config.ts", "agents", "tools", "src", "tests", "framework_tests", "scripts", "shop", "*.config.ts", "*.config.mts"]
 }
