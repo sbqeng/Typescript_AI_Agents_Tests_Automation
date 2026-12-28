@@ -192,7 +192,12 @@ describe('G23: reaching other sites', () => {
     ['the API context', "await backtraceApiContext.get('https://example.com');", 'get() is not allowed in a test'],
   ])('%s', (_name, line, problem) => expect(problems(withLine(line)).join('\n')).toContain(problem));
 
-  it.each(['page', 'context', 'browser', 'request'])('the built-in %s fixture', (name) => {
-    expect(problems(withLine('', { args: `{ loginPage, ${name} }` })).join('\n')).toMatch(/^line \d+: (\w+\(\) is not allowed|'page' may only be used)/);
+  it.each([
+    ['page', "'page' may only be used"],
+    ['context', 'context() is not allowed in a test'],
+    ['browser', 'browser() is not allowed in a test'],
+    ['request', 'request() is not allowed in a test'],
+  ])('the built-in %s fixture', (name, problem) => {
+    expect(problems(withLine('', { args: `{ loginPage, ${name} }` })).join('\n')).toContain(problem);
   });
 });
