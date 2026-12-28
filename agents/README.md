@@ -261,6 +261,7 @@ the agent that made it, with the reason, and uses up one of its attempts.
 | Claim | By | Checked by | Refused when |
 |:---|:---|:---|:---|
 | "The page objects lack X" | Planner | Code ([source_index.ts](../tools/source_index.ts)) | X already exists in `src/` |
+| "No test may do this" | Planner | Code ([claims.ts](../tools/claims.ts)) | The goal names no other site, command or file |
 | "The network or browser failed" | Debugger | Code ([claims.ts](../tools/claims.ts)) | No error shows a network or browser problem |
 | "The site is wrong" | Debugger | Code, then the verifier | Every error comes from the test code, or the verifier doesn't confirm it |
 | "The cause is in `src/`" | Debugger | The verifier | The verifier finds nothing wrong in `src/` |

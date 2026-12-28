@@ -312,6 +312,7 @@ These are written at the top of [decide.ts](decide.ts):
 | Claim | By | Code check (free) | Then | Refused when |
 |:---|:---|:---|:---|:---|
 | "The page objects lack X" | Planner | Does X exist in `src/`? | – | X exists |
+| "No test may do this" | Planner | Does the goal name another site, a command or a file? | – | It names none |
 | "The network or browser failed" | Debugger | Does an error show it? | – | No error shows it |
 | "The site is wrong" | Debugger | Is every error a code error in the test? | Verifier | It's a code error, or the verifier disagrees |
 | "The cause is in `src/`" | Debugger | – | Verifier | The verifier finds nothing wrong in `src/` |

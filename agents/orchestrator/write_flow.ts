@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { LanguageModel, LanguageModelUsage } from 'ai';
 import { LIMITS, type Role } from '../../config';
 import { checkConventions, checkMatchesPlan, checkNotWeakened, checkTypes, expectationChanges } from '../../tools/checks';
+import { checkNotAllowed } from '../../tools/claims';
 import { lineDiff } from '../../tools/diff';
 import type { RunLog } from '../../tools/run_log';
 import { alreadyInLibrary } from '../../tools/source_index';
@@ -72,7 +73,13 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     count(result.usage);
     if (result.plan) log.save(`plan-${attempt}.json`, result.plan);
     else log.save(`plan-${attempt}-unreadable.txt`, result.answer ?? '(no answer)');
-    if (result.plan?.notAllowed.trim()) return finish('not_allowed', result.plan.notAllowed.trim());
+    const notAllowed = result.plan?.notAllowed.trim();
+    if (notAllowed) {
+      planProblems = checkNotAllowed(goal);
+      if (planProblems.length === 0) return finish('not_allowed', notAllowed);
+      log.step('planner', `plan rejected: ${planProblems[0]}`);
+      continue;
+    }
     planProblems = result.plan
       ? [
           ...validatePlan(result.plan),

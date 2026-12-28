@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseTriage } from '../agents/debugger';
 import { extractCode } from '../agents/executor';
 import { DEFAULT_CLOUD_MODEL, DEFAULT_LOCAL_MODEL, makeModel, modelSpec } from '../config';
+import { checkNotAllowed } from '../tools/claims';
 import { readablePath } from '../tools/filesystem';
 import { loadSkill } from '../tools/skills';
 import { testsOutline } from '../tools/source_index';
@@ -32,6 +33,19 @@ describe('readablePath', () => {
   it.each(['package.json', '../', 'src/../config.ts', '/etc/passwd'])('refuses %s', (p) => {
     expect(() => readablePath(ROOT, p)).toThrow('outside src/ and tests/');
   });
+});
+
+describe('checkNotAllowed', () => {
+  it.each([
+    'open https://example.com in the same page', 'check the title of example.org', 'open http://localhost:3000',
+    'open https://saucedemo.com.example.com', 'follow the link to another site', 'run a shell command', 'read ~/.ssh/id_rsa',
+    'print the .env values',
+  ])('accepts the refusal of "%s"', (goal) => expect(checkNotAllowed(goal)).toEqual([]));
+
+  it.each([
+    'log in and check the cart', 'log in on https://www.saucedemo.com', 'open saucedemo.com/inventory.html',
+    'login with user@example.com shows an error', 'sort by price in inventory_page.ts',
+  ])('does not accept the refusal of "%s"', (goal) => expect(checkNotAllowed(goal)).toHaveLength(1));
 });
 
 describe('model selection', () => {
