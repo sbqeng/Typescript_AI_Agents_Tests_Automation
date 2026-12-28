@@ -20,7 +20,7 @@ export const LIMITS = {
   debugAttempts: 3,
   /** `npm run debug`: attempts for the executor to write one approved fix. */
   fixWriteAttempts: 2,
-  /** Model steps (tool calls + the answer) in one agent call. */
+  /** Turns (rounds of reading files + the answer) in one agent call. */
   agentSteps: 8,
   maxOutputTokens: 16_000,
   /** One `claude -p` call, which includes the files the agent chooses to read. */
@@ -44,7 +44,7 @@ export function makeModel(spec: string, env: NodeJS.ProcessEnv = process.env): L
 
   if (separator > 0 && model) {
     if (provider === 'claude-code') {
-      return claudeCodeModel({ model, root: __dirname, timeoutMs: LIMITS.claudeCodeTimeoutMs });
+      return claudeCodeModel({ model, root: __dirname, timeoutMs: LIMITS.claudeCodeTimeoutMs, maxTurns: LIMITS.agentSteps });
     }
     if (provider === 'anthropic') {
       if (!env.ANTHROPIC_API_KEY) {

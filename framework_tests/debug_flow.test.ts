@@ -42,7 +42,7 @@ test.describe('TestRounding', { tag: '@unit' }, () => {
 const block = (text: string): string => `\`\`\`ts\n${text}\`\`\``;
 const triage = (category: string, fix = ''): string => `CATEGORY: ${category}\nROOT_CAUSE: Because.\nCHANGE: something\n${fix}`;
 const verdict = (confirmed: boolean, reason = 'the evidence shows it'): string => JSON.stringify({ confirmed, reason });
-const review = (approved: boolean, reason = 'fits the rule'): string => JSON.stringify({ approved, reason, steps: approved ? ['change 1 to 0.8'] : [] });
+const review = (approved: boolean, reason = 'fits the rule', asProposed = false): string => JSON.stringify({ approved, reason, asProposed, steps: approved ? ['change 1 to 0.8'] : [] });
 
 const failed = (n: number, passed = 0): TestRun => ({
   passed,
@@ -107,7 +107,8 @@ function run(
   const log = new RunLog(root, 'debug', () => {});
   return { models, log, outcome: debugTest({ root, test: 'test_rounds_tax', runs: options.runs ?? 5, save: options.save ?? false, models, log, runTests }) };
 }
-const GOOD = { debugger: [triage('TEST_DEFECT', block(code(0.8)))], planner: [review(true)], executor: [block(code(0.8))] };
+/** The usual fix: the debugger's file is right, so the executor isn't asked. */
+const GOOD = { debugger: [triage('TEST_DEFECT', block(code(0.8)))], planner: [review(true, 'fits the rule', true)] };
 
 describe('debugTest', () => {
   it('reproduces, fixes and re-runs with real Playwright, and only shows the fix', async () => {
@@ -118,7 +119,7 @@ describe('debugTest', () => {
       cases: [{ title: expect.stringContaining('test_rounds_tax[ten]'), failed: 3, runs: 3 }],
       diff: expect.stringContaining('+       expect(calculateTax(subtotal)).toBe(0.8);'),
       expectationChanges: [expect.stringContaining('toBe(1)  →  expect(calculateTax(subtotal)).toBe(0.8)')],
-      tokens: { input: 30, output: 15 },
+      tokens: { input: 20, output: 10 },
     });
     expect(fs.readFileSync(target(), 'utf8')).toBe(code(1));
     expect(fs.readFileSync(log.path('proposal.ts'), 'utf8')).toBe(code(0.8));
@@ -190,8 +191,18 @@ describe('debugTest', () => {
     expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('your verdict was not accepted: src/ looks right');
   });
 
+  it('asks the executor when the debugger\'s file does not pass the checks, with the problems', async () => {
+    const { outcome, models } = run(
+      { ...GOOD, debugger: [triage('TEST_DEFECT', block(code(0.8, 1.7)))], executor: [block(code(0.8))] },
+      [failed(5), GREEN],
+    );
+    expect(await outcome).toMatchObject({ status: 'proposed' });
+    expect(models.executor.doGenerateCalls).toHaveLength(1);
+    expect(JSON.stringify(models.executor.doGenerateCalls[0].prompt)).toContain('test_other was changed; change only test_rounds_tax');
+  });
+
   it('makes the executor retry when it touches another test', async () => {
-    const { outcome, models } = run({ ...GOOD, executor: [block(code(0.8, 1.7)), block(code(0.8))] }, [failed(5), GREEN]);
+    const { outcome, models } = run({ ...GOOD, planner: [review(true)], executor: [block(code(0.8, 1.7)), block(code(0.8))] }, [failed(5), GREEN]);
     expect(await outcome).toMatchObject({ status: 'proposed' });
     expect(JSON.stringify(models.executor.doGenerateCalls[1].prompt)).toContain('test_other was changed; change only test_rounds_tax');
   });
@@ -202,7 +213,7 @@ describe('debugTest', () => {
       message: 'Because. Suggested change: something Confirmed: src/ is wrong',
     });
     const offline = { passed: 0, failures: [{ title: 'TestRounding › test_rounds_tax[ten]', error: 'net::ERR_FAILED' }] };
-    expect(await run({}, [offline]).outcome).toMatchObject({ status: 'environment' });
+    expect(await run({}, [offline]).outcome).toMatchObject({ status: 'environment', message: expect.stringContaining('net::ERR_FAILED') });
     const broken = { passed: 0, failures: [{ title: 'loading the test file', error: 'no tests were found' }] };
     expect(await run({}, [broken]).outcome).toMatchObject({ status: 'environment', message: 'loading the test file: no tests were found' });
   });

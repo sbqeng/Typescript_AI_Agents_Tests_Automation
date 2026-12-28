@@ -32,6 +32,8 @@ import { runVerifier } from '../verifier';
  * | "The network or browser failed"             | debugger  | code: does an error show it?       |
  * | "The site is wrong" (APP_BUG)               | debugger  | code, then the verifier            |
  * | "The cause is in src/" (diagnosed)          | debugger  | the verifier                       |
+ * | "No test may do this" (not_allowed)         | planner   | nobody: nothing is written, and a  |
+ * |                                             |           | person reads the reason            |
  * | A fix that changes expected values or data  | debugger  | the verifier (npm run agent), the  |
  * |                                             |           | planner (every fix in npm run debug) |
  */

@@ -70,6 +70,7 @@ flowchart TD
     P --> PC{"🔍 Check<br/>the plan"}
     PC -->|"invalid, or 'missing' but exists (2 tries)"| P
     PC -->|page object lacks something| B([⛔ blocked])
+    PC -->|no test may do this| N([🚫 not_allowed])
     PC -->|OK| E["✍️ Executor<br/>writes the test file"]
     E --> C{"🔍 Checks<br/>rules · plan · types"}
     C -->|"problems (3 tries)"| E
@@ -96,7 +97,7 @@ flowchart TD
     class P,E,D,V1,V2 agent
     class PC,C,C2,CV,R code
     class OK good
-    class B,S stop
+    class B,N,S stop
 ```
 
 🟪 **Purple** = Claude answers.  🟨 **Yellow** = plain code decides.
@@ -224,6 +225,7 @@ flowchart LR
 | `--system-prompt` | The agent's role and skills |
 | `--json-schema` | Makes the planner answer in the exact plan format |
 | `--tools "Read,Grep,Glob"` | Read-only tools for the planner and debugger. The executor gets none |
+| `--max-turns` | Limits how often an agent can go back to read more files (`agentSteps`) |
 | `--restricted`, `--add-dir` | Files outside `src/` and `tests/` can't be read |
 | `--safe-mode`, `--strict-mcp-config` | Ignores your own Claude Code settings, hooks, plugins and `CLAUDE.md` |
 | `--no-session-persistence` | Agent calls don't appear in your chat history |
@@ -301,7 +303,8 @@ flowchart TD
     V -->|not confirmed| D
     D -->|the test is wrong| P["🧠 3. Planner<br/>does the fix respect the rule?"]
     P -->|rejected| D
-    P -->|"approved, with exact steps"| E["✍️ 4. Executor<br/>writes the change"]
+    P -->|"approved as it is"| C
+    P -->|"approved, with other steps"| E["✍️ 4. Executor<br/>writes the change"]
     E --> C{"🔍 5. Checks<br/>only this test changed?"}
     C -->|"problems (2 tries)"| E
     C -->|OK| R2{"▶️ 6. Run the fix<br/>N times"}
@@ -325,8 +328,8 @@ flowchart TD
 | 1 | ⚙️ Orchestrator | Runs the test N times in a row and counts failures for each case |
 | 2 | 🔧 Debugger | Gets the errors and the counts, e.g. "failed 2 of 5 runs (FLAKY)". Names the cause and proposes a fix |
 | 2a | ⚖️ Verifier | Only when the debugger blames the site or `src/`: confirms it, or the debugger tries again. See [how a claim is checked](#how-the-orchestrator-checks-a-claim) |
-| 3 | 🧠 Planner | A second opinion. Rejects a fix that hides the failure, or approves it and lists the exact changes |
-| 4 | ✍️ Executor | Makes only those changes |
+| 3 | 🧠 Planner | A second opinion. Rejects a fix that hides the failure, or approves it: as it is, or with the exact changes to make |
+| 4 | ✍️ Executor | Makes only those changes. **Skipped, which saves a call,** when the planner approved the debugger's file as it is and that file passes the checks |
 | 5 | ⚙️ Orchestrator | Runs [the checks](#5-the-checks), and makes sure no other test in the file changed |
 | 6 | ⚙️ Orchestrator | Runs the fixed test N times. Every run must pass |
 
@@ -373,7 +376,7 @@ the test.
 | 🔎 `diagnosed` | The cause is outside the test file, e.g. in `src/pages/`, and the verifier confirmed it | Fix it there. Agents can't change `src/` |
 | ❌ `not_fixed` | No fix passed every run, and no other cause was confirmed, in 3 rounds | Read the run folder |
 | 🐞 `app_bug` | The debugger and the verifier both think the site is wrong | Check it yourself |
-| 🌐 `environment` | Network, browser or loading problem | Fix it, run again |
+| 🌐 `environment` | Network, browser or loading problem. The error is shown | Check the address in it first, then the network |
 
 > [!WARNING]
 > - **⚠ Expected values changed** means a person must decide. A new expected value can be a correct
@@ -390,11 +393,12 @@ the test.
 |:---|:---|:---|
 | ✅ `passed` | The test passes and is in `tests/` | Review it |
 | ⛔ `blocked` | A page object lacks something | Add it to `src/pages/`, run again |
+| 🚫 `not_allowed` | No test may do this, e.g. open another site. The reason is shown | Change the goal |
 | 📝 `invalid_plan` | No usable plan | Reword the goal |
 | 📝 `rejected` | No version passed the checks | Read the problems in the run folder |
 | ❌ `failed` | Still failing after 3 debug rounds | Read the run folder |
 | 🐞 `app_bug` | The debugger and the verifier both think the site is wrong | Check it yourself |
-| 🌐 `environment` | Network or browser problem | Fix it, run again |
+| 🌐 `environment` | Network or browser problem. The error is shown | Check the address in it first, then the network |
 
 **Only a passing test stays in `tests/`.** Otherwise the file is put back as it was, also after a
 crash or Ctrl+C.
@@ -423,7 +427,7 @@ planner's review), `proposal.ts` and `proposal.diff`:
 |:---|---:|---:|
 | `npm run agent` | 2 calls | 11 calls |
 | `npm run debug`, healthy test | 0 calls | 0 calls |
-| `npm run debug`, failing test | 3 calls | 12 calls |
+| `npm run debug`, failing test | 2 calls | 12 calls |
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"pie1": "#93c5fd", "pie2": "#c4b5fd", "pie3": "#fcd34d", "pie4": "#86efac", "pieSectionTextColor": "#111827", "pieOpacity": "1"}}}%%
@@ -451,7 +455,7 @@ gantt
 |:---|---:|---:|---:|---:|
 | Login and logout (1 case) | 2 | 65 s | 30,286 | 2,923 |
 | Re-add a removed item (5 cases) | 2 | 95 s | 31,347 | 7,107 |
-| Debug the cart badge test (2 cases × 5 runs, twice) | 3 | 245 s | 61,934 | 7,415 |
+| Debug the cart badge test (2 cases × 5 runs, twice), before the executor could be skipped | 3 | 245 s | 61,934 | 7,415 |
 
 Calls count toward your subscription's usage limits, which you share with your own Claude chats.
 At the limit the run stops with an error. Try again after the limit resets.
@@ -529,7 +533,7 @@ In [config.ts](../config.ts):
 | `fixWriteAttempts` | 2 | `npm run debug`: tries to write one approved fix |
 | `claudeCodeTimeoutMs` | 10 min | Longest single Claude call |
 | `testRunTimeoutMs` | 10 min | Longest Playwright run |
-| `agentSteps` | 8 | Steps per call. Only for `anthropic` and `ollama` |
+| `agentSteps` | 8 | Turns per call for an agent that reads files, its answer included. Out of turns counts as an unreadable answer |
 | `maxOutputTokens` | 16,000 | Answer length. Only for `anthropic` and `ollama` |
 
 ### Change the instructions

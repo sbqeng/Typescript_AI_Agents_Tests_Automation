@@ -6,7 +6,7 @@ import { checkConventions, checkMatchesPlan, checkNotWeakened, checkTypes, expec
 import { lineDiff } from '../../tools/diff';
 import type { RunLog } from '../../tools/run_log';
 import { alreadyInLibrary } from '../../tools/source_index';
-import { isEnvironmentFailure, runPlaywright, type RunTests, type TestFailure } from '../../tools/test_runner';
+import { environmentMessage, isEnvironmentFailure, runPlaywright, type RunTests, type TestFailure } from '../../tools/test_runner';
 import { runDebugger } from '../debugger';
 import { runExecutor } from '../executor';
 import { runPlanner, validatePlan, type TestPlan } from '../planner';
@@ -14,6 +14,7 @@ import { makeJudge } from './decide';
 
 export type Status =
   | 'passed' // the test passes and is in tests/
+  | 'not_allowed' // no test may do what the goal asks, e.g. open another site
   | 'blocked' // the page objects lack something the goal needs
   | 'invalid_plan' // the planner never produced a usable plan
   | 'rejected' // the executor never produced a file that passes the checks
@@ -71,6 +72,7 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     count(result.usage);
     if (result.plan) log.save(`plan-${attempt}.json`, result.plan);
     else log.save(`plan-${attempt}-unreadable.txt`, result.answer ?? '(no answer)');
+    if (result.plan?.notAllowed.trim()) return finish('not_allowed', result.plan.notAllowed.trim());
     planProblems = result.plan
       ? [
           ...validatePlan(result.plan),
@@ -151,7 +153,7 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     while (result.failures.length > 0) {
       const detail = { file, passed: result.passed, failures: result.failures };
       if (isEnvironmentFailure(result)) {
-        return finish('environment', 'the network or the browser failed, not the test', detail);
+        return finish('environment', environmentMessage(result), detail);
       }
       if (debugAttempts >= LIMITS.debugAttempts) {
         const last = problems.length ? `; last problem: ${problems[0]}` : '';

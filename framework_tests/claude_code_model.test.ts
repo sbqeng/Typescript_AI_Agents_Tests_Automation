@@ -26,7 +26,7 @@ require('fs').writeFileSync(${JSON.stringify(path.join(root, 'call.json'))}, JSO
 ${before}
 process.stdout.write(${JSON.stringify(output)});
 `, { mode: 0o755 });
-  return claudeCodeModel({ model: 'sonnet', root, timeoutMs, command });
+  return claudeCodeModel({ model: 'sonnet', root, timeoutMs, maxTurns: 8, command });
 }
 const success = (fields: object): string => JSON.stringify({ is_error: false, subtype: 'success', ...fields });
 const call = () => JSON.parse(fs.readFileSync(path.join(root, 'call.json'), 'utf8')) as {
@@ -62,6 +62,13 @@ describe('claude-code model', () => {
     expect(call().args).toContain('--restricted');
     expect(call().cwd).toBe(fs.realpathSync(path.join(root, 'src')));
     expect(option('--add-dir')).toBe(path.join(root, 'tests'));
+    expect(option('--max-turns')).toBe('8');
+    expect(option('--system-prompt')).toContain('You have 8 turns in all');
+  });
+
+  it('treats a call that ran out of turns as an unreadable answer, not a crash', async () => {
+    const { text } = await generateText({ model: model(JSON.stringify({ is_error: true, subtype: 'error_max_turns' })), prompt: 'hi' });
+    expect(text).toBe('(no answer: out of turns)');
   });
 
   it('never passes an API key on, so the subscription is used', async () => {
@@ -76,6 +83,6 @@ describe('claude-code model', () => {
     await expect(ask(model(JSON.stringify({ is_error: true, subtype: 'success', result: 'usage limit reached' })))).rejects.toThrow('Claude Code: usage limit reached');
     await expect(ask(model('', 10_000, 'console.error("bad option"); process.exit(1);'))).rejects.toThrow('exit 1): bad option');
     await expect(ask(model('', 300, 'setTimeout(() => {}, 5000);'))).rejects.toThrow('was stopped');
-    await expect(ask(claudeCodeModel({ model: 'x', root, timeoutMs: 1000, command: 'no-such-claude' }))).rejects.toThrow('not installed');
+    await expect(ask(claudeCodeModel({ model: 'x', root, timeoutMs: 1000, maxTurns: 8, command: 'no-such-claude' }))).rejects.toThrow('not installed');
   });
 });

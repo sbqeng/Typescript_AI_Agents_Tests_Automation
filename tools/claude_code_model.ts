@@ -10,6 +10,8 @@ export interface ClaudeCodeOptions {
   model: string;
   root: string;
   timeoutMs: number;
+  /** The most turns for an agent that reads files, its answer included. */
+  maxTurns: number;
   /** The Claude Code executable; replaced in tests. */
   command?: string;
 }
@@ -36,7 +38,7 @@ interface CliResult {
  * tools gets Claude Code's read-only file tools instead, confined to src/ and tests/. Your personal
  * Claude Code settings, hooks, MCP servers and CLAUDE.md are not loaded.
  */
-export function claudeCodeModel({ model, root, timeoutMs, command = 'claude' }: ClaudeCodeOptions): LanguageModel {
+export function claudeCodeModel({ model, root, timeoutMs, maxTurns, command = 'claude' }: ClaudeCodeOptions): LanguageModel {
   const claude: ModelV4 = {
     specificationVersion: 'v4',
     provider: 'claude-code',
@@ -56,7 +58,8 @@ export function claudeCodeModel({ model, root, timeoutMs, command = 'claude' }: 
         '--strict-mcp-config',
         '--model', model,
         '--tools', canRead ? 'Read,Grep,Glob' : '',
-        '--system-prompt', canRead ? `${system}\n\nThe repo root is ${root}. Read files by their absolute path.` : system,
+        '--system-prompt', canRead ? `${system}\n\n${readingRules(root, maxTurns)}` : system,
+        ...(canRead ? ['--max-turns', String(maxTurns)] : []),
         ...(schema ? ['--json-schema', JSON.stringify(schema)] : []),
         '--add-dir', path.join(root, 'tests'),
       ];
@@ -86,6 +89,14 @@ export function claudeCodeModel({ model, root, timeoutMs, command = 'claude' }: 
   };
   return claude;
 }
+
+/** Each turn sends everything read so far again, so turns are what makes a call expensive. */
+const readingRules = (root: string, maxTurns: number): string =>
+  [
+    `The repo root is ${root}. Read files by their absolute path.`,
+    'Read only what your answer depends on, never what is already in this prompt, and read several files in one turn.',
+    `You have ${maxTurns} turns in all, your answer included. Without an answer by then, the call is wasted.`,
+  ].join('\n');
 
 function readPrompt({ prompt }: CallOptions): { system: string; prompt: string } {
   const system: string[] = [];
@@ -127,6 +138,8 @@ function runClaude({ command, args, prompt, cwd, timeoutMs, signal }: RunOptions
       } catch {
         return reject(new Error(`Claude Code failed (exit ${code}): ${(stderr || stdout).trim() || 'no output'}`));
       }
+      // Out of turns: an unreadable answer, which the orchestrator counts as one failed attempt.
+      if (answer.subtype === 'error_max_turns') return resolve({ ...answer, structured_output: undefined, result: '(no answer: out of turns)' });
       // Not signed in, usage limit reached, unknown model: Claude Code explains it in `result`.
       if (answer.is_error) return reject(new Error(`Claude Code: ${answer.result || answer.subtype}`));
       resolve(answer);

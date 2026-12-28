@@ -27,6 +27,7 @@ const PLAN: TestPlan = {
     steps: ['Calculate', 'Assert'],
   }],
   missingApi: [],
+  notAllowed: '',
 };
 
 const code = (expected: number): string => `import { doc, expect, param, parametrize, test } from '../fixtures';
@@ -208,7 +209,9 @@ describe('orchestrate', () => {
 
   it('recognises a network failure without asking a model', async () => {
     const offline = { passed: 0, failures: [{ title: 't', error: 'net::ERR_INTERNET_DISCONNECTED' }] };
-    expect(await run({ executor: [block(code(0.8))] }, [offline]).outcome).toMatchObject({ status: 'environment', debugAttempts: 0 });
+    expect(await run({ executor: [block(code(0.8))] }, [offline]).outcome).toMatchObject({
+      status: 'environment', debugAttempts: 0, message: expect.stringContaining('net::ERR_INTERNET_DISCONNECTED'),
+    });
   });
 
   it('stops before writing when the page objects lack something', async () => {
@@ -217,6 +220,14 @@ describe('orchestrate', () => {
       status: 'blocked',
       message: expect.stringContaining('InventoryPage.openMenu'),
     });
+  });
+
+  it('refuses a goal that no test may do, before writing anything', async () => {
+    const plan = { ...PLAN, tests: [], missingApi: ['BasePage.openExternal'], notAllowed: 'It opens another site.' };
+    const { outcome, models } = run({ planner: [JSON.stringify(plan)] }, []);
+    expect(await outcome).toMatchObject({ status: 'not_allowed', message: 'It opens another site.' });
+    expect(models.planner.doGenerateCalls).toHaveLength(1);
+    expect(fs.existsSync(target())).toBe(false);
   });
 
   it('does not let the planner block a run on something that already exists', async () => {

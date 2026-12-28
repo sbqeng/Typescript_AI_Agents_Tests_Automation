@@ -18,8 +18,8 @@ cause of a failure and proposes a fix. Use test_name[case_id] for one case.
   --local   use the local Ollama model instead of Claude
   --help    show this help
 
-Models: set AGENT_MODEL, or AGENT_PLANNER_MODEL / AGENT_EXECUTOR_MODEL / AGENT_DEBUGGER_MODEL,
-to <provider>:<model>, where <provider> is:
+Models: set AGENT_MODEL, or AGENT_PLANNER_MODEL / AGENT_EXECUTOR_MODEL / AGENT_DEBUGGER_MODEL /
+AGENT_VERIFIER_MODEL, to <provider>:<model>, where <provider> is:
   claude-code   your Claude subscription, through the installed Claude Code (default, model sonnet)
   anthropic     the Claude API; needs ANTHROPIC_API_KEY, from the environment or a .env file
   ollama        a local model, e.g. ollama:qwen3.5-16k`;
