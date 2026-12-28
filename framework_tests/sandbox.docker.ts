@@ -142,8 +142,10 @@ describe('the sandbox', () => {
 
   it('ends a test that never stops', async () => {
     const result = await run(sandboxRunner(15_000), write('endless', { 'never stops': 'for (;;);' }), 'endless');
-    expect(result.passed).toBe(0);
-    expect(result.failures).toHaveLength(1);
+    expect(result).toEqual({
+      passed: 0,
+      failures: [{ title: 'starting Playwright in the sandbox', error: 'the run was stopped at the time limit (15 s)' }],
+    });
   });
 
   it('leaves no container, network or volume behind', () => {

@@ -42,7 +42,7 @@ export function requireSandbox(docker?: string): void {
 /** Read a report that untrusted code may have written. Anything but a real report is one failure. */
 export function readReport(text: string, log: string): TestRun {
   const failure = (error: string): TestRun => ({ passed: 0, failures: [{ title: 'starting Playwright in the sandbox', error }] });
-  if (!text.trim()) return failure(stripAnsi(log).trim() || 'no report was written (timeout?)');
+  if (!text.trim()) return failure(stripAnsi(log).trim() || 'no report was written');
   try {
     return parseReport(JSON.parse(text) as JSONReport);
   } catch {
@@ -60,6 +60,7 @@ export const sandboxRunner = (timeoutMs = LIMITS.testRunTimeoutMs): RunTests => 
   const project = `agents-sandbox-${randomBytes(4).toString('hex')}`;
   const compose = ['compose', '--project-name', project, '--env-file', '/dev/null', '--file', COMPOSE_FILE];
   const env = { ...process.env, PROJECT_ROOT: fs.realpathSync(root) };
+  const started = Date.now();
   let startLog = '';
   const remove = (): void => void spawnSync('docker', [...compose, 'down', '--timeout', '0', '--volumes', '--remove-orphans'], { env, stdio: 'ignore' });
 
@@ -88,7 +89,9 @@ export const sandboxRunner = (timeoutMs = LIMITS.testRunTimeoutMs): RunTests => 
     if (report.trim()) fs.writeFileSync(reportPath, report);
     const sites = spawnSync('docker', [...compose, 'logs', '--no-log-prefix', 'proxy'], { env, encoding: 'utf8' }).stdout ?? '';
     fs.writeFileSync(reportPath.replace(/\.json$/, '-sites.txt'), sites.split('\n').filter((l) => /^(allowed|refused) /.test(l)).join('\n'));
-    return readReport(report, startLog);
+    // Our own clock, because the test could fake anything that the container says.
+    const stopped = Date.now() - started >= timeoutMs;
+    return readReport(report, stopped ? `the run was stopped at the time limit (${timeoutMs / 1000} s)` : startLog);
   } finally {
     process.off('exit', remove);
     remove();
