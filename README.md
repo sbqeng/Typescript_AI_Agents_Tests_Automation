@@ -169,6 +169,18 @@ against them. Full version:
 
 ---
 
+## Claude reviews pull requests
+
+When a pull request is opened or updated, Claude reads it and comments on GitHub: one comment per
+problem, plus a short summary. It never edits, approves or merges. Drafts and forks are skipped.
+
+It needs the [Claude GitHub App](https://github.com/apps/claude) on the repository and the secret
+`CLAUDE_CODE_OAUTH_TOKEN`, made with `claude setup-token`. Reviews use your Claude subscription.
+The instructions and the model are in
+[.github/workflows/claude-review.yml](.github/workflows/claude-review.yml).
+
+---
+
 ## Project map
 
 ```text
@@ -190,6 +202,7 @@ against them. Full version:
 ├── framework_tests/    tests of the agents
 ├── runs/               a folder for every agent run (not in git)
 │
+├── .github/workflows/  Claude's pull request review
 ├── docs/               how the project moved from Python
 └── legacy/             the original Python version, not maintained
 ```
