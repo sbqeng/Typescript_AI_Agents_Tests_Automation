@@ -403,7 +403,8 @@ the test.
 | 🐞 `app_bug` | The debugger and the verifier both think the site is wrong | Check it yourself |
 | 🌐 `environment` | Network or browser problem. The error is shown | Check the address in it first, then the network |
 
-**Only a passing test stays in `tests/`.** Otherwise the file is put back as it was, also after a
+**Only a passing test stays in `tests/`.** When the file existed already, its old tests run first. Those that
+fail already are named in the result and left as they are, without a Claude call. Otherwise the file is put back as it was, also after a
 crash or Ctrl+C.
 
 Every run keeps its work in `runs/<time>-<goal>/`. A debug run also has `fix-plan-1.json` (the
@@ -416,6 +417,7 @@ planner's review), `proposal.ts` and `proposal.diff`:
 | `executor-1.md` | The executor's answer |
 | `executor-1-problems.txt` | Why that answer was rejected |
 | `version-1.ts` | Each version that was run |
+| `report-before.json` | Playwright's report for the file before the run, when it existed |
 | `report-1.json` | Playwright's report for that version |
 | `debugger-1.md` | The debugger's diagnosis |
 | `verifier-1.json` | A claim the verifier checked, and its answer |

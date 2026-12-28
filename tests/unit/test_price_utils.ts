@@ -1,76 +1,74 @@
 import { doc, expect, param, parametrize, test } from '../fixtures';
-import { calculateTax, calculateTotal, parsePrice, PriceParseError } from '../../src/utils/price_utils';
+import type { DiscountCode } from '../../src/data/products';
+import { discounted, formatPrice, parsePrice, PriceParseError } from '../../src/utils/price_utils';
 
-/** `parsePrice` turns UI price text (e.g. '$29.99', 'Item total: $45.98') into a number. */
+/** `parsePrice` turns a price on the page into cents. */
 test.describe('TestParsePrice', { tag: '@unit' }, () => {
-  parametrize('test_parses_valid_price_text', [
-    param({ text: '$29.99', expected: 29.99 }, '$29.99-29.99'),
-    param({ text: '$9.99', expected: 9.99 }, '$9.99-9.99'),
-    param({ text: '$0.00', expected: 0 }, '$0.00-0.0'),
-    param({ text: '$30', expected: 30 }, '$30-30.0'), // edge: whole number, no decimals
-    param({ text: '$-5.00', expected: -5 }, '$-5.00--5.0'), // edge: negative amount
-    param({ text: '$ 29.99', expected: 29.99 }, '$ 29.99-29.99'), // edge: space after the sign
-    param({ text: '30.00', expected: 30 }, '30.00-30.0'), // edge: no '$' at all still parses
-    param({ text: '$$29.99', expected: 29.99 }, '$$29.99-29.99'), // edge: stray extra '$'
-    param({ text: 'Item total: $45.98', expected: 45.98 }, 'Item total: $45.98-45.98'), // label prefix
-    param({ text: 'Total: $49.66', expected: 49.66 }, 'Total: $49.66-49.66'),
+  parametrize('test_parses_a_shown_price', [
+    param({ text: '$14.50', expected: 1450 }, 'plain'),
+    param({ text: '$14.50 / sheet', expected: 1450 }, 'per_sheet'),
+    param({ text: '$0.00', expected: 0 }, 'zero'), // edge
+    param({ text: '$0.05', expected: 5 }, 'under_ten_cents'), // edge
+    param({ text: '$1234.56', expected: 123456 }, 'four_digits'), // edge
+    param({ text: '  $9.80 ', expected: 980 }, 'spaces_around'), // edge
   ], {
-    annotation: doc("Any string whose final '$'-delimited segment is a valid number parses to that number."),
+    annotation: doc('Both forms the shop shows parse to whole cents.'),
   }, ({ text, expected }) => async () => {
-    const result = await test.step(`1. Parse the price text ${JSON.stringify(text)}`, async () => parsePrice(text));
-    await test.step(`2. Expect the numeric value ${expected}`, async () => {
-      expect(result).toBe(expected);
+    const cents = await test.step(`1. Parse ${JSON.stringify(text)}`, async () => parsePrice(text));
+    await test.step(`2. Expect ${expected} cents`, async () => {
+      expect(cents).toBe(expected);
     });
   });
 
-  parametrize('test_rejects_unparseable_text', [
-    param({ text: '' }, ''), // empty string
-    param({ text: '$' }, '$'), // sign only, nothing after it
-    param({ text: '$12.99 USD' }, '$12.99 USD'), // trailing non-numeric text
-    param({ text: '$1,299.99' }, '$1,299.99'), // thousands separator is not a plain number
-    param({ text: 'free' }, 'free'), // no number at all
+  parametrize('test_rejects_other_text', [
+    param({ text: '' }, 'empty'),
+    param({ text: '$' }, 'sign_only'),
+    param({ text: '14.50' }, 'no_sign'),
+    param({ text: '$14.5' }, 'one_decimal'),
+    param({ text: '$1,234.56' }, 'thousands_separator'),
+    param({ text: '$14.50 / box' }, 'other_unit'),
+    param({ text: '$-5.00' }, 'negative'),
   ], {
-    annotation: doc("Text with no valid number after the final '$' must throw, not return a silent wrong value."),
+    annotation: doc('Negative: any other text throws, instead of giving a wrong number that a test could accept.'),
   }, ({ text }) => async () => {
-    await test.step(`1. Parse invalid price text ${JSON.stringify(text)} and expect PriceParseError`, async () => {
+    await test.step(`1. Parse ${JSON.stringify(text)} and expect PriceParseError`, async () => {
       expect(() => parsePrice(text)).toThrow(PriceParseError);
       expect(() => parsePrice(text)).toThrow(`Cannot parse a price from "${text}"`);
     });
   });
 });
 
-/** `calculateTax` returns the subtotal * 8%, rounded to cents. */
-test.describe('TestCalculateTax', { tag: '@unit' }, () => {
-  parametrize('test_calculates_rounded_tax', [
-    param({ subtotal: 0, expectedTax: 0 }, '0.0-0.0'), // edge: no items
-    param({ subtotal: 100, expectedTax: 8 }, '100.0-8.0'),
-    param({ subtotal: 9.99, expectedTax: 0.8 }, '9.99-0.8'), // rounds 0.7992
-    param({ subtotal: 29.99, expectedTax: 2.4 }, '29.99-2.4'), // rounds 2.3992
-    param({ subtotal: 45.98, expectedTax: 3.68 }, '45.98-3.68'), // backpack + bolt t-shirt subtotal
-    param({ subtotal: -10, expectedTax: -0.8 }, '-10.0--0.8'), // edge: negative subtotal, no clamping
+/** `formatPrice` writes cents as the shop shows them. */
+test.describe('TestFormatPrice', { tag: '@unit' }, () => {
+  parametrize('test_formats_cents', [
+    param({ cents: 1450, expected: '$14.50' }, 'usual'),
+    param({ cents: 0, expected: '$0.00' }, 'zero'), // edge
+    param({ cents: 5, expected: '$0.05' }, 'under_ten_cents'), // edge
   ], {
-    annotation: doc('Tax is subtotal * 0.08 rounded to two decimals, including the fractional-cent cases.'),
-  }, ({ subtotal, expectedTax }) => async () => {
-    const result = await test.step(`1. Calculate tax on a subtotal of ${subtotal}`, async () => calculateTax(subtotal));
-    await test.step(`2. Expect ${expectedTax}`, async () => {
-      expect(result).toBe(expectedTax);
+    annotation: doc('A price always has two decimals.'),
+  }, ({ cents, expected }) => async () => {
+    const text = await test.step(`1. Format ${cents} cents`, async () => formatPrice(cents));
+    await test.step(`2. Expect ${expected}`, async () => {
+      expect(text).toBe(expected);
     });
   });
 });
 
-/** `calculateTotal` sums subtotal and tax, rounded to cents. */
-test.describe('TestCalculateTotal', { tag: '@unit' }, () => {
-  parametrize('test_sums_subtotal_and_tax', [
-    param({ subtotal: 45.98, tax: 3.68, expectedTotal: 49.66 }, '45.98-3.68-49.66'),
-    param({ subtotal: 0, tax: 0, expectedTotal: 0 }, '0.0-0.0-0.0'), // edge: empty order
-    param({ subtotal: 0.1, tax: 0.2, expectedTotal: 0.3 }, '0.1-0.2-0.3'), // edge: 0.1 + 0.2 float drift
-    param({ subtotal: -10, tax: -0.8, expectedTotal: -10.8 }, '-10.0--0.8--10.8'), // edge: negatives flow through
+/** `discounted` is what is left to pay after a discount code. */
+test.describe('TestDiscounted', { tag: '@unit' }, () => {
+  parametrize<{ cents: number; code: DiscountCode | undefined; expected: number }>('test_takes_off_the_percentage', [
+    param({ cents: 1450, code: undefined, expected: 1450 }, 'no_code'),
+    param({ cents: 1450, code: 'MOSAIC10', expected: 1305 }, 'mosaic10'),
+    param({ cents: 4980, code: 'TILE25', expected: 3735 }, 'tile25'),
+    param({ cents: 0, code: 'TILE25', expected: 0 }, 'nothing_to_pay'), // edge
+    param({ cents: 1490, code: 'TILE25', expected: 1118 }, 'half_cent_up_to_even'), // edge: 1117.5
+    param({ cents: 1190, code: 'TILE25', expected: 892 }, 'half_cent_down_to_even'), // edge: 892.5
   ], {
-    annotation: doc('The total is subtotal + tax rounded to cents, so binary-float drift never leaks into the result.'),
-  }, ({ subtotal, tax, expectedTotal }) => async () => {
-    const result = await test.step(`1. Add tax ${tax} to subtotal ${subtotal}`, async () => calculateTotal(subtotal, tax));
-    await test.step(`2. Expect ${expectedTotal}`, async () => {
-      expect(result).toBe(expectedTotal);
+    annotation: doc('MOSAIC10 takes off 10% and TILE25 takes off 25%. Half a cent goes to the even cent.'),
+  }, ({ cents, code, expected }) => async () => {
+    const left = await test.step(`1. Take ${code} off ${cents} cents`, async () => discounted(cents, code));
+    await test.step(`2. Expect ${expected} cents`, async () => {
+      expect(left).toBe(expected);
     });
   });
 });

@@ -76,7 +76,9 @@ export const runPlaywright: RunTests = async (root, file, reportPath, { grep, re
   return parseReport(JSON.parse(fs.readFileSync(reportPath, 'utf8')) as JSONReport);
 };
 
-export const ENVIRONMENT_ERROR = /net::ERR_|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|Executable doesn't exist|distribution 'chrome' is not found/;
+/** Network and browser errors, and what shop/server.ts says when the shop doesn't start. */
+export const ENVIRONMENT_ERROR =
+  /net::ERR_|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|Executable doesn't exist|distribution 'chrome' is not found|the shop (did not start|needs Python|could not be emptied|is not downloaded)/;
 
 /** True when every failure is a network/browser problem, which no change to the test can fix. */
 export const isEnvironmentFailure = (run: TestRun): boolean =>

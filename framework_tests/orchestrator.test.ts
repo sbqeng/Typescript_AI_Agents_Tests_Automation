@@ -14,6 +14,9 @@ import { runPlaywright, type RunTests, type TestRun } from '../tools/test_runner
 const REPO = path.resolve(__dirname, '..');
 const FILE = 'tests/unit/test_rounding.ts';
 
+/** src/utils/tax.ts of the project copy: a small rule for the made-up tests. */
+const TAX = 'export const calculateTax = (subtotal: number): number => Math.round(subtotal * 8) / 100;\n';
+
 const PLAN: TestPlan = {
   tier: 'unit',
   file: FILE,
@@ -31,7 +34,7 @@ const PLAN: TestPlan = {
 };
 
 const code = (expected: number): string => `import { doc, expect, param, parametrize, test } from '../fixtures';
-import { calculateTax } from '../../src/utils/price_utils';
+import { calculateTax } from '../../src/utils/tax';
 
 /** Tax rounding. */
 test.describe('TestRounding', { tag: '@unit' }, () => {
@@ -78,9 +81,10 @@ let lines: string[];
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-'));
-  for (const item of ['src', 'tests', 'skills', 'tsconfig.json', 'playwright.config.ts']) {
+  for (const item of ['src', 'tests', 'shop', 'skills', 'tsconfig.json', 'playwright.config.ts']) {
     fs.cpSync(path.join(REPO, item), path.join(root, item), { recursive: true });
   }
+  fs.writeFileSync(path.join(root, 'src/utils/tax.ts'), TAX);
   fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'));
   lines = [];
 });
@@ -244,10 +248,10 @@ describe('orchestrate', () => {
   });
 
   it('does not let the planner block a run on something that already exists', async () => {
-    const plan = { ...PLAN, missingApi: ['InventoryPage.logout'] };
+    const plan = { ...PLAN, missingApi: ['SiteHeader.logout'] };
     const { outcome, models } = run({ planner: [JSON.stringify(plan), JSON.stringify(PLAN)], executor: [block(code(0.8))] }, [GREEN]);
     expect(await outcome).toMatchObject({ status: 'passed' });
-    expect(JSON.stringify(models.planner.doGenerateCalls[1].prompt)).toContain('InventoryPage.logout, which already exists');
+    expect(JSON.stringify(models.planner.doGenerateCalls[1].prompt)).toContain('SiteHeader.logout, which already exists');
   });
 
   it('retries when the plan is not readable, and gives up cleanly at the limit', async () => {
@@ -266,9 +270,45 @@ describe('orchestrate', () => {
     expect(await run({ planner: [bad, bad] }, []).outcome).toMatchObject({ status: 'invalid_plan' });
   });
 
+  describe('extending a file with tests that fail already', () => {
+    const old = (title: string) => ({ title: `TestRounding › ${title}`, error: 'expected 2, received 1' });
+    const extend = (runs: TestRun[], fixes: string[] = []) => {
+      fs.writeFileSync(target(), code(0.8));
+      return run({ executor: [block(`${code(0.8)}// changed\n`)], debugger: fixes }, runs);
+    };
+
+    it('leaves them alone, and names them', async () => {
+      const before = { passed: 1, failures: [old('test_old[a]')] };
+      const { outcome, models } = extend([before, before]);
+      expect(await outcome).toMatchObject({ status: 'passed', message: expect.stringContaining('failed before this run and still do: TestRounding › test_old[a]') });
+      expect(models.debugger.doGenerateCalls).toHaveLength(0);
+      expect(fs.readFileSync(target(), 'utf8')).toContain('// changed');
+    });
+
+    const unreadable = { title: 'loading the test file', error: 'x' };
+    it.each([
+      ['a planned case that failed before', [old('test_rounds_tax[ten]')], [old('test_rounds_tax[ten]')]],
+      ['a test that passed before', [], [old('test_old[a]')]],
+      ['a file that does not load', [unreadable], [unreadable]],
+    ])('still debugs %s', async (_name, before, after) => {
+      const { outcome, models } = extend([{ passed: 1, failures: before }, { passed: 0, failures: after }, GREEN], [triage('TEST_DEFECT', block(code(0.8)))]);
+      expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 1 });
+      expect(models.debugger.doGenerateCalls).toHaveLength(1);
+    });
+
+    it('stops at once when the shop does not start', async () => {
+      const down = { passed: 0, failures: [{ title: 'x', error: 'Error: the shop did not start in 20 s' }] };
+      expect(await extend([down]).outcome).toMatchObject({ status: 'environment', message: expect.stringContaining('the shop did not start') });
+      expect(fs.readFileSync(target(), 'utf8')).toBe(code(0.8));
+    });
+  });
+
   it('puts an existing file back when the run crashes', async () => {
     fs.writeFileSync(target(), code(0.8));
+    let runs = 0;
     const { outcome } = run({ executor: [block(`${code(0.8)}// changed\n`)] }, async () => {
+      runs += 1;
+      if (runs === 1) return GREEN; // the file as it was
       expect(fs.readFileSync(target(), 'utf8')).toContain('// changed');
       throw new Error('crash');
     });

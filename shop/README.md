@@ -6,7 +6,7 @@
 flowchart LR
     G["📌 version.json<br/><i>one fixed version</i>"] -->|"npm run shop:install<br/>once"| D["📦 .shop/<br/><i>downloaded and checked</i>"]
     D -->|"npm run shop"| Y(["👤 You try it<br/>127.0.0.1:8765"])
-    D -->|"startShop()"| L["🧪 Tests on<br/>your computer"]
+    D -->|"startShop()"| L["🧪 npm test on<br/>your computer"]
     D -->|"sandbox/compose.yaml"| S["🔒 Tests in<br/>the sandbox"]
 
     classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
@@ -17,10 +17,9 @@ flowchart LR
     class L,S test
 ```
 
-> [!NOTE]
-> **The tests in `tests/` still use saucedemo.com.** They move to this shop in the next pull request.
+## Try it yourself
 
-## Try it
+The tests start their own shops, so this is only for looking around.
 
 You need **Python 3.12** or later as `python3`, and **git**.
 

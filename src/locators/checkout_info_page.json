@@ -1,7 +1,8 @@
 {
-  "first_name_input": "firstName",
-  "last_name_input": "lastName",
-  "postal_code_input": "postalCode",
+  "first_name_input": "first-name",
+  "last_name_input": "last-name",
+  "postal_code_input": "postal-code",
   "continue_button": "continue",
-  "error_message": "error"
+  "cancel_button": "cancel-checkout",
+  "error_box": "checkout-error"
 }

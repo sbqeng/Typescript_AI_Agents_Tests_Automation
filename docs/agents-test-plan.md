@@ -1,5 +1,8 @@
 # Plan: a full test suite for the agents
 
+> [!NOTE]
+> History: written for SauceDemo, before the move to [Mosaic Market](../shop/README.md).
+
 Plan written 2026-12-25. Phase 9 was done early, on 2026-12-27, with the phase 8 attacks it needed.
 
 **Goal:** prove, without using Claude, that every agent is called the right way, that the

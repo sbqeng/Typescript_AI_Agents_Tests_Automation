@@ -127,14 +127,13 @@ describe('the sandbox', () => {
     expect(result.passed).toBe(0);
   });
 
-  it('reaches the allowed sites, and records what was asked for', async () => {
-    const file = write('allowed', {
-      'opens the shop': `await page.goto('https://www.saucedemo.com/'); await expect(page).toHaveTitle('Swag Labs');`,
+  it('reaches no other site, and records what was asked for', async () => {
+    const file = write('sites', {
       'asks for another site': `await expect(page.goto('https://example.com')).rejects.toThrow('ERR_TUNNEL_CONNECTION_FAILED');`,
     });
-    expect(await run(sandboxRunner(), file, 'allowed')).toEqual({ passed: 2, failures: [] });
-    const sites = fs.readFileSync(report('allowed').replace('.json', '-sites.txt'), 'utf8').split('\n');
-    expect(sites).toEqual(expect.arrayContaining(['allowed "www.saucedemo.com:443"', 'refused "example.com:443"']));
+    expect(await run(sandboxRunner(), file, 'sites')).toEqual({ passed: 1, failures: [] });
+    const sites = fs.readFileSync(report('sites').replace('.json', '-sites.txt'), 'utf8').split('\n');
+    expect(sites).toEqual(expect.arrayContaining(['refused "example.com:443"']));
   });
 
   it('gives each worker its own shop, in the browser and over HTTP', async () => {

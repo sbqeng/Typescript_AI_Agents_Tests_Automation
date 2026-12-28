@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 
-export const BASE_URL = 'https://www.saucedemo.com';
 const LOCATORS_DIR = path.resolve(__dirname, '..', 'locators');
+const PLACEHOLDER = /\{(\w+)\}/g;
 
 /** Raised when a locator key is unknown or a templated value is missing a placeholder. */
 export class LocatorKeyError extends Error {
@@ -27,28 +27,39 @@ export class BasePage {
     return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, string>;
   }
 
-  /** Navigate to a path relative to the SauceDemo base URL. */
+  /** Open a path of the shop, e.g. '/#/cart'. */
   async goto(urlPath = '/'): Promise<void> {
-    await this.page.goto(`${BASE_URL}${urlPath}`);
+    // tests/fixtures.ts sets the address of the worker's shop as the browser's baseURL. The './' keeps
+    // every path on it: '//host' alone would open another site.
+    await this.page.goto(`./${urlPath.replace(/^\//, '')}`);
   }
 
   /**
-   * Resolve a named locator from this page's JSON file, by its `data-test` value.
+   * Resolve a named locator from this page's JSON file, by its `data-testid` value.
    *
-   * `data-test` is SauceDemo's own attribute (not Playwright's default `data-testid`).
-   * Pass placeholders for templated entries, e.g. locator('add_to_cart_button', { slug }).
-   * Throws LocatorKeyError instead of returning a selector that silently matches nothing.
+   * Pass placeholders for templated entries, e.g. locator('add_to_cart_button', { id: 1 }).
+   * Throws LocatorKeyError instead of returning a locator that silently matches nothing.
    */
-  locator(key: string, placeholders: Record<string, string> = {}): Locator {
+  locator(key: string, placeholders: Record<string, string | number> = {}): Locator {
+    return this.page.getByTestId(
+      this.testId(key).replace(PLACEHOLDER, (_match, name: string) => {
+        if (!Object.hasOwn(placeholders, name)) {
+          throw new LocatorKeyError(`Locator "${key}" needs the placeholder "{${name}}"`);
+        }
+        return String(placeholders[name]);
+      }),
+    );
+  }
+
+  /** Every element of a templated entry, in page order: locatorAll('item_name') finds name-1, name-2, ... */
+  locatorAll(key: string): Locator {
+    return this.page.getByTestId(new RegExp(`^${this.testId(key).replace(PLACEHOLDER, '\\d+')}$`));
+  }
+
+  private testId(key: string): string {
     if (!Object.hasOwn(this.locators, key)) {
       throw new LocatorKeyError(`Unknown locator key "${key}" in ${this.constructor.name}`);
     }
-    const value = this.locators[key].replace(/\{(\w+)\}/g, (_match, name: string) => {
-      if (!Object.hasOwn(placeholders, name)) {
-        throw new LocatorKeyError(`Locator "${key}" needs the placeholder "{${name}}"`);
-      }
-      return placeholders[name];
-    });
-    return this.page.locator(`[data-test="${value}"]`);
+    return this.locators[key];
   }
 }

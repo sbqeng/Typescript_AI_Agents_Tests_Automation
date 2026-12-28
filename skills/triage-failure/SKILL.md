@@ -15,7 +15,7 @@ Clues:
 - `TypeError: x.y is not a function` → TEST_DEFECT: check the library index for the real name.
 - `strict mode violation` → TEST_DEFECT: the locator matches several elements; use a more specific getter or `.first()`.
 - An `expect` mismatch → compare the plan's rule with the received value. If the rule is right and the app is wrong, it is an APP_BUG.
-- `net::ERR_`, `ENOTFOUND`, `ECONNREFUSED`, `Executable doesn't exist` → ENVIRONMENT.
+- `net::ERR_`, `ENOTFOUND`, `ECONNREFUSED`, `Executable doesn't exist`, `the shop did not start` → ENVIRONMENT.
 
 ## 2. What a fix may NOT do
 - Do not weaken an assertion to make it pass (removing an `expect`, loosening exact text to a partial match).

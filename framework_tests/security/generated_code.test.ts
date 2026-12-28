@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { Page } from '@playwright/test';
-import { BASE_URL } from '../../src/pages/base_page';
 import { LoginPage } from '../../src/pages/login_page';
 import { ALLOWED_GLOBALS, checkConventions, FORBIDDEN_GLOBALS, FORBIDDEN_MEMBERS } from '../../tools/checks';
 
@@ -32,8 +31,8 @@ describe('safe code is accepted', () => {
     ['a page-object method', "await loginPage.login('a', 'b');"],
     ['a URL assertion', 'await expect(loginPage.page).toHaveURL(/inventory/);'],
     ['a negative URL assertion', 'await expect(loginPage.page).not.toHaveURL(/cart/);'],
-    ['a title assertion', "await expect(loginPage.page).toHaveTitle('Swag Labs');"],
-    ['a path on the site', "await loginPage.goto('/inventory.html');"],
+    ['a title assertion', "await expect(loginPage.page).toHaveTitle('Mosaic Market');"],
+    ['a path on the site', "await loginPage.goto('/#/inventory');"],
     ['a path from the case data', 'await loginPage.goto(`/${path}`);'],
     ['JSON.stringify with one argument', 'JSON.stringify([path]);'],
     ['a variable that is assigned again', "let x = 'a'; x = path; x += 'b';"],
@@ -168,7 +167,8 @@ describe('G23: reaching other sites', () => {
     let opened = '';
     const page = { goto: async (url: string) => void (opened = url) } as unknown as Page;
     await new LoginPage(page).goto(urlPath);
-    expect(new URL(opened).origin).toBe(BASE_URL);
+    const shop = 'http://127.0.0.1:8000'; // Playwright resolves every path against the shop's address
+    expect(new URL(opened, shop).origin).toBe(shop);
   });
 
   it.each([
@@ -189,7 +189,7 @@ describe('G23: reaching other sites', () => {
     ['a path that names a host, with a backslash', "await loginPage.goto('/\\\\example.com');", "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
     ['a path only known at run time', 'await loginPage.goto(path);', "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
     ['goto under another name', 'const g = loginPage.goto;', "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
-    ['the API context', "await backtraceApiContext.get('https://example.com');", 'get() is not allowed in a test'],
+    ['the API context', "await shopApi.get('https://example.com');", 'get() is not allowed in a test'],
   ])('%s', (_name, line, problem) => expect(problems(withLine(line)).join('\n')).toContain(problem));
 
   it.each([

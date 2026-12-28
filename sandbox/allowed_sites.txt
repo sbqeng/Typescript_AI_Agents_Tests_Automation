@@ -1,8 +1,3 @@
-# The only sites a test in the sandbox can reach, as host:port. Everything else is refused.
-# Testing another shop? Change this file and BASE_URL in src/pages/base_page.ts.
-
-# The shop
-www.saucedemo.com:443
-
-# Its telemetry, which tests/api/ checks
-events.backtrace.io:443
+# The only sites on the internet that a test in the sandbox can reach, as host:port, one on each line.
+# The shop runs next to the tests, so none is needed. To test a site that is online, add it here,
+# e.g. www.example.com:443

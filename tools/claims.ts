@@ -1,6 +1,4 @@
 import type { Category } from '../agents/debugger';
-import { BASE_URL as API_URL } from '../src/api/endpoints';
-import { BASE_URL as SITE_URL } from '../src/pages/base_page';
 import { ENVIRONMENT_ERROR, type TestFailure } from './test_runner';
 
 /**
@@ -31,7 +29,8 @@ export function checkVerdict(category: Category, failures: TestFailure[]): strin
   return [];
 }
 
-const OWN_HOSTS = [SITE_URL, API_URL].map((url) => new URL(url).hostname.replace(/^www\./, ''));
+/** The shop: its address online, and on this machine, where the tests use it. */
+const OWN_HOSTS = ['mosaic-market.github.io', '127.0.0.1'];
 const isOwn = (host: string): boolean => OWN_HOSTS.some((own) => host === own || host.endsWith(`.${own}`));
 
 /** A full URL, or a bare domain that is not part of an email address. */

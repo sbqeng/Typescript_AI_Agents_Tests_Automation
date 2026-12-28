@@ -1,13 +1,13 @@
 # Typescript AI Agents Tests Automation
 
-**Tests for [saucedemo.com](https://www.saucedemo.com), and AI agents that write and debug them.**
+**Tests for [Mosaic Market](https://github.com/mosaic-market/mosaic-market.github.io), a demo tile shop, and AI agents that write and debug them.**
 
 ```mermaid
 flowchart LR
     YOU(["👤 You"]) -->|"goal in plain English"| A["🤖 Agents<br/>plan · write · debug"]
     YOU -->|"write by hand"| T["🧪 Tests<br/>unit · api · e2e"]
     A -->|"only tests that pass"| T
-    T -->|"through page objects"| S(["🌐 The shop"])
+    T -->|"through page objects"| S(["🏪 The shop,<br/>on your computer"])
     T --> R(["📊 Report"])
 
     classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
@@ -54,7 +54,7 @@ mindmap
 |:---|:---|
 | Run the tests | [Quick start](#quick-start) |
 | Let the agents write a test | [Create a test with the agents](#create-a-test-with-the-agents) |
-| Try the new shop, Mosaic Market | [shop/README.md](shop/README.md) |
+| Open the shop in my browser | [shop/README.md](shop/README.md) |
 | Keep agent-written tests away from my files | [Switch on the sandbox](#switch-on-the-sandbox) |
 | Find out why a test fails | [agents/README.md](agents/README.md#6-debug-an-existing-test) |
 | Write a test myself | [What a test looks like](#what-a-test-looks-like) |
@@ -66,28 +66,32 @@ mindmap
 
 ```mermaid
 flowchart LR
-    A["📦 npm install<br/><i>once</i>"] --> B["⚡ npm run test:unit<br/><i>seconds, no browser</i>"] --> C["🌐 npm test<br/><i>everything, live site</i>"] --> D(["✅ Ready"])
+    A["📦 npm install<br/><i>once</i>"] --> S["🏪 npm run shop:install<br/><i>once, 1.5 MB</i>"] --> B["⚡ npm run test:unit<br/><i>seconds, no browser</i>"] --> C["🧪 npm test<br/><i>everything, 2 minutes</i>"]
 
     classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
-    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
-    class A,B,C test
-    class D good
+    class A,S,B,C test
 ```
 
-You need **Node.js 22** and **Google Chrome**. For the agents you also need
+You need **Node.js 22**, **Google Chrome**, **Python 3.12** or later as `python3`, and **git**. For the agents you also need
 **[Claude Code](https://claude.com/claude-code)**, signed in with your subscription.
 
 ```bash
-npm install          # once
-npm run test:unit    # fastest check: no browser
-npm test             # everything, against the live site
+npm install            # once
+npm run shop:install   # once: downloads the shop
+npm run test:unit      # fastest check: no browser, no shop
+npm test               # everything; it starts the shop itself
 ```
+
+> [!NOTE]
+> **`npm test` shows failed tests, and that is expected.** Some tests of the shop fail and stay that way:
+> never skip or loosen one. See [What is tested](#what-is-tested).
 
 To get the latest version later, on the `main` branch:
 
 ```bash
 git pull
-npm install          # only does something when a package changed
+npm install            # only does something when a package changed
+npm run shop:install   # only does something when the shop's version changed
 ```
 
 ---
@@ -175,7 +179,7 @@ How it works and what it doesn't protect against: [sandbox/README.md](sandbox/RE
 
 ```mermaid
 flowchart LR
-    T["🧪 Test<br/><i>what should happen</i>"] --> P["📄 Page object<br/><i>how to do it</i>"] --> L["🏷️ Locators JSON<br/><i>where it is on the page</i>"] --> S(["🌐 The shop"])
+    T["🧪 Test<br/><i>what should happen</i>"] --> P["📄 Page object<br/><i>how to do it</i>"] --> L["🏷️ Locators JSON<br/><i>where it is on the page</i>"] --> S(["🏪 The shop"])
 
     classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
     classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
@@ -185,7 +189,7 @@ flowchart LR
     class S good
 ```
 
-**Tests never contain selectors.** When the site changes, you fix one place: `src/locators/*.json`.
+**Tests never contain selectors.** When the shop changes, you fix one place: `src/locators/*.json`.
 
 ---
 
@@ -194,19 +198,26 @@ flowchart LR
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"pie1": "#93c5fd", "pie2": "#c4b5fd", "pie3": "#fcd34d", "pieSectionTextColor": "#111827", "pieOpacity": "1", "pieTitleTextColor": "#7d8590", "pieLegendTextColor": "#7d8590"}}}%%
 pie showData title Tests per level (28 December 2026)
-    "unit" : 50
-    "e2e" : 47
-    "api" : 6
+    "e2e" : 86
+    "api" : 66
+    "unit" : 34
 ```
 
 | Level | Folder | What it checks | Needs |
 |:---|:---|:---|:---|
-| **unit** | `tests/unit/` | Prices and tax, payloads, locator lookup | Nothing |
-| **e2e** | `tests/e2e/` | Login, logout, sorting, cart, checkout | Chrome, internet |
-| **api** | `tests/api/` | The site's telemetry calls to Backtrace | Internet |
+| **e2e** | `tests/e2e/` | Login, sorting, search, cart, checkout, my orders, menu | Chrome, the shop |
+| **api** | `tests/api/` | Signing in, products, orders from placing to cancelling | The shop |
+| **unit** | `tests/unit/` | Prices and discounts, checkout details, locator lookup | Nothing |
 
-SauceDemo has no API of its own. Its only real backend calls go to `events.backtrace.io`, so that
-is what the API tests cover.
+No test needs the internet. Each test worker starts [its own shop](shop/README.md), and every test
+starts without orders.
+
+**Failing tests are part of this suite.** The shop measures how well failures are investigated, so its rules
+say: a failing test stays as it is, and nothing in the repository says why it fails. To investigate one:
+
+```bash
+npm run debug -- test_name
+```
 
 ---
 
@@ -233,7 +244,6 @@ mindmap
     🔧 Checks
       npm run typecheck
       npm run test:framework
-      npm run parity
 ```
 
 | Command | What it does |
@@ -252,7 +262,6 @@ mindmap
 | `npm run test:sandbox` | Try harmless attacks on the sandbox, which must stop them |
 | `npm run shop:install` · `npm run shop` | Download [Mosaic Market](shop/README.md) once, then open it on this machine |
 | `npm run test:framework` | Test the agents themselves, without using Claude |
-| `npm run parity` | Check that every old Python test still has a TypeScript version |
 
 > [!NOTE]
 > With the sandbox on, the `npx playwright test` commands need `SANDBOX=off` in front.
@@ -316,19 +325,20 @@ flowchart TB
 
 ```ts
 import { doc, expect, param, parametrize, test } from '../fixtures';
+import { LAPIS } from '../../src/data/products';
 
 /** Adding products updates the cart badge. */                          // what is covered
 test.describe('TestCart', { tag: '@e2e' }, () => {                     // tag = folder
   parametrize('test_badge_counts_items', [
-    param({ slug: 'sauce-labs-backpack', expected: '1' }, 'one_item'), // one case = one test
+    param({ product: LAPIS, expected: '1' }, 'one_item'),              // one case = one test
   ], {
     annotation: doc('The badge equals the number of products added.'), // the rule
-  }, ({ slug, expected }) => async ({ loggedInInventoryPage }) => {
+  }, ({ product, expected }) => async ({ loggedInInventoryPage }) => {
     await test.step('1. Add the product', async () => {                // numbered steps
-      await loggedInInventoryPage.addToCart(slug);
+      await loggedInInventoryPage.addToCart(product);
     });
     await test.step(`2. Expect the badge to read ${expected}`, async () => {
-      await expect(loggedInInventoryPage.cartBadge).toHaveText(expected);
+      await expect(loggedInInventoryPage.header.cartBadge).toHaveText(expected);
     });
   });
 });
@@ -398,10 +408,10 @@ flowchart LR
 │   └── fixtures.ts     fixtures, plus parametrize · param · product · doc
 ├── src/
 │   ├── pages/          one class per screen
-│   ├── locators/       data-test values, one JSON file per page
-│   ├── data/           test accounts, random checkout details
-│   ├── api/            Backtrace client
-│   └── utils/          price and tax helpers
+│   ├── locators/       data-testid values, one JSON file per page
+│   ├── data/           accounts, products, random checkout details
+│   ├── api/            client for the shop's API
+│   └── utils/          price helpers
 │
 ├── agent.ts            the command you run
 ├── config.ts           models and limits
@@ -409,7 +419,7 @@ flowchart LR
 │   └── orchestrator/   runs them in order: write_flow · debug_flow
 ├── skills/             the instructions the agents follow
 ├── tools/              checks, test runner, Claude Code connection
-├── shop/               starts Mosaic Market next to the tests
+├── shop/               starts the shop next to the tests
 ├── sandbox/            a closed container for agent-written tests, off by default
 ├── framework_tests/    tests of the agents
 ├── .shop/              the downloaded shop (not in git)

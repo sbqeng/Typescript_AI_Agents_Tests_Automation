@@ -43,6 +43,10 @@ export interface OrchestratorInput {
   runTests?: RunTests;
 }
 
+/** Whether a test title such as 'TestX › test_y[id]' is a case that the plan adds or changes. */
+const isPlanned = (plan: TestPlan, title: string): boolean =>
+  plan.tests.some((t) => t.cases.some((c) => title.endsWith(` › ${t.name}[${c.id}]`)));
+
 /**
  * Orchestrator for `npm run agent`: planner → executor → checks → run → (debugger → checks → run)*.
  * Its role and rules are at the top of decide.ts.
@@ -131,10 +135,21 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   }
   if (!code) return finish('rejected', `no version passed the checks: ${previous?.problems.slice(0, 3).join('; ')}`);
 
-  // 3. Run, and debug until green or out of attempts
+  // 3. When extending a file, learn which of its tests fail already: they are not this run's business.
+  let failedBefore = new Set<string>();
+  if (existing !== undefined) {
+    log.step('playwright', `running ${file} as it is, to know which tests fail already`);
+    const before = await runTests(root, file, log.path('report-before.json'));
+    if (isEnvironmentFailure(before)) return finish('environment', environmentMessage(before), { file, failures: before.failures });
+    failedBefore = new Set(before.failures.map((f) => f.title).filter((title) => title.endsWith(']') && !isPlanned(plan, title)));
+    if (failedBefore.size > 0) log.step('playwright', `${failedBefore.size} test(s) fail already and are left as they are`);
+  }
+
+  // 4. Run, and debug until green or out of attempts
   const judge = makeJudge({ root, model: models.verifier, log, count });
   const planContext = `The plan:\n${JSON.stringify(plan, null, 2)}`;
   let keep = false;
+  let stillFailing: string[] = [];
   const restore = (): void => {
     if (keep) return;
     if (existing === undefined) fs.rmSync(target, { force: true });
@@ -150,8 +165,11 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       log.save(`version-${runNumber}.ts`, candidate);
       log.step('playwright', `running ${file}`);
       const result = await runTests(root, file, log.path(`report-${runNumber}.json`));
-      log.step('playwright', `${result.passed} passed, ${result.failures.length} failed`);
-      return result;
+      stillFailing = result.failures.filter((f) => failedBefore.has(f.title)).map((f) => f.title);
+      const failures = result.failures.filter((f) => !failedBefore.has(f.title));
+      const known = stillFailing.length > 0 ? `, ${stillFailing.length} failed before too` : '';
+      log.step('playwright', `${result.passed} passed, ${failures.length} failed${known}`);
+      return { passed: result.passed, failures };
     };
 
     const firstVersion = code;
@@ -208,7 +226,9 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     }
 
     keep = true;
-    return finish('passed', `${file} passes and is ready for your review`, {
+    const note = stillFailing.length > 0 ? `. These tests failed before this run and still do: ${stillFailing.join(', ')}` : '';
+    const what = stillFailing.length > 0 ? `the planned tests in ${file} pass and are` : `${file} passes and is`;
+    return finish('passed', `${what} ready for your review${note}`, {
       file,
       passed: result.passed,
       expectationChanges: expectationChanges(existing ?? firstVersion, code),

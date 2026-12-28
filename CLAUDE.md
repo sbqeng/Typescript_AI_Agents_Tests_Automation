@@ -1,9 +1,9 @@
-# SauceDemo test suite and test-writing agents
+# Mosaic Market test suite and test-writing agents
 
 TypeScript + Playwright Test. Two parts:
 
 - **The suite** — `src/` (page objects, locators, utils, data, API client) and `tests/`, for
-  `https://www.saucedemo.com`.
+  [Mosaic Market](https://github.com/mosaic-market/mosaic-market.github.io), started locally by `shop/`.
 - **The agents** — `agent.ts`, `agents/`, `tools/`, `skills/`, `config.ts`: a
   planner, an executor, a debugger and a verifier, run by an orchestrator (`agents/orchestrator/`:
   `write_flow.ts` for `npm run agent`, `debug_flow.ts` for `npm run debug`, `decide.ts` for its role
@@ -20,8 +20,7 @@ npm test                    # all tests (uses the installed Google Chrome)
 npm run test:unit           # no browser; also test:api, test:e2e
 npm run typecheck
 npm run test:framework      # tests of the agents themselves (mock models, no usage)
-npm run shop:install        # download Mosaic Market, the next target, once; npm run shop opens it
-npm run parity              # every legacy pytest id has a TypeScript twin
+npm run shop:install        # download the shop, once; npm run shop opens it
 npm run agent -- "goal"     # run the agents on your Claude subscription; --local for Ollama
 npm run debug -- test_name  # run a test 5 times, diagnose it, propose a fix; --fix saves it
 ```
@@ -31,10 +30,7 @@ npm run debug -- test_name  # run a test 5 times, diagnose it, propose a fix; --
 Each `test.describe` has exactly one tag, matching its folder:
 
 - **`@unit`** (`tests/unit/`) — our own pure logic. No browser or network.
-- **`@api`** (`tests/api/`) — HTTP contract tests. SauceDemo has no REST API; its only real
-  backend calls are telemetry to `events.backtrace.io`. The live app sends the placeholder
-  credentials `UNIVERSE`/`TOKEN`, and Backtrace rejects them with 401, which these tests pin.
-  They call the real third party on purpose, so a connection error is an environment issue.
+- **`@api`** (`tests/api/`) — the shop's HTTP API, through `ShopApi` (`src/api/client.ts`).
 - **`@e2e`** (`tests/e2e/`) — UI tests, from one interaction to a full purchase.
 
 ## Test design standard
@@ -66,23 +62,22 @@ is called. Running one file works; `file.ts:line` filters don't. Use `-g "test_n
 ## Page objects and locators
 
 - One class per screen in `src/pages/`. Tests get page objects from fixtures or from navigation
-  methods (`await inventory.goToCart()`), never with `new`.
-- `data-test` values live in `src/locators/<page>.json`. The file is found from the class name
-  (`LoginPage` → `login_page.json`), and the getter is the camelCase form of the key
-  (`username_input` → `usernameInput`). Placeholders: `this.locator('remove_button', { slug })`.
-- SauceDemo uses `data-test`, not Playwright's default `data-testid`, so don't use
-  `getByTestId()`. Use `getByRole` in a page object only where no `data-test` exists (the burger
-  menu button). No XPath or raw CSS.
+  methods (`await inventory.header.goToCart()`), never with `new`.
+- `data-testid` values live in `src/locators/<page>.json`. The file is found from the class name
+  (`LoginPage` → `login_page.json`). Placeholders: `this.locator('remove_button', { id })`;
+  `this.locatorAll('item_name')` finds them all.
+- What is on every screen (cart badge, menu, toast) is in `SiteHeader`, as `header` on each page object.
+- Use `getByRole` or `getByLabel` in a page object only where no `data-testid` exists. No XPath or raw CSS.
 
 ## Data
 
-- `src/data/users.ts` — the six fixed accounts. They are public, printed on the login page.
+- `src/data/users.ts` — two customers and six personas. They are public, in the shop's README.
+- `src/data/products.ts` — the six products, in whole cents, and the discount codes.
 - `src/data/checkout_factory.ts` — random checkout details from Faker.
 
-## Mosaic Market, the next target
+## The shop
 
-`shop/` starts [Mosaic Market](https://github.com/mosaic-market/mosaic-market.github.io) next to the tests, one for
-each worker (`shop/README.md`). The suite still targets SauceDemo.
+`shop/` starts one Mosaic Market for each test worker (`shop/README.md`). Every test starts without orders.
 
 - Never write here why one of its tests fails or that a behaviour is unintended: no comment, document, test name or
   commit message. The shop's own rules say so, because it measures how well failures are investigated.

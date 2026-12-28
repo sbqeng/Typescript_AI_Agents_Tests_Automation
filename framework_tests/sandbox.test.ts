@@ -113,11 +113,11 @@ describe('the proxy', () => {
 
   it.each([
     'example.com:443',
-    'www.saucedemo.com:80',
-    'www.saucedemo.com:22',
-    'www.saucedemo.com.example.com:443',
-    'evil-www.saucedemo.com:443',
-    'www.saucedemo.com@example.com:443',
+    'mosaic-market.github.io:80',
+    'mosaic-market.github.io:22',
+    'mosaic-market.github.io.example.com:443',
+    'evil-mosaic-market.github.io:443',
+    'mosaic-market.github.io@example.com:443',
     'localhost:443',
     '127.0.0.1:443',
     '169.254.169.254:80',
@@ -126,16 +126,26 @@ describe('the proxy', () => {
     expect(await ask(site)).toBe(403);
   });
 
-  it('says why an allowed site could not be reached', async () => {
+  it('allows no site, because the shop runs next to the tests', () => {
+    const lines = fs.readFileSync(path.join(root, 'sandbox/allowed_sites.txt'), 'utf8').split('\n');
+    expect(lines.filter((line) => line && !line.startsWith('#'))).toEqual([]);
+  });
+
+  it('reaches an allowed site, or says why it could not', async () => {
+    const site = http.createServer().listen(0, '127.0.0.1');
+    await new Promise((resolve) => site.once('listening', resolve));
+    const up = `127.0.0.1:${(site.address() as AddressInfo).port}`;
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-down-'));
     fs.copyFileSync(path.join(root, 'sandbox/proxy.mjs'), path.join(folder, 'proxy.mjs'));
-    fs.writeFileSync(path.join(folder, 'allowed_sites.txt'), '127.0.0.1:1\n');
+    fs.writeFileSync(path.join(folder, 'allowed_sites.txt'), `# comment\n${up}\n127.0.0.1:1\n`);
     const down = spawn(process.execPath, [path.join(folder, 'proxy.mjs'), path.join(folder, 'proxy.sock')]);
     let output = '';
     down.stdout.on('data', (chunk) => (output += chunk));
     await new Promise((resolve) => down.stdout.once('data', resolve));
+    expect(await ask(up, path.join(folder, 'proxy.sock'))).toBe(200);
     expect(await ask('127.0.0.1:1', path.join(folder, 'proxy.sock'))).toBe(502);
     await expect.poll(() => output).toContain('failed "127.0.0.1:1 ECONNREFUSED"');
+    site.close();
     down.kill();
     fs.rmSync(folder, { recursive: true, force: true });
   });

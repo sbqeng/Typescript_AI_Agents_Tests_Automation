@@ -13,8 +13,11 @@ import { runPlaywright, type RunTests, type TestRun } from '../tools/test_runner
 const REPO = path.resolve(__dirname, '..');
 const FILE = 'tests/unit/test_rounding.ts';
 
+/** src/utils/tax.ts of the project copy: a small rule for the made-up tests. */
+const TAX = 'export const calculateTax = (subtotal: number): number => Math.round(subtotal * 8) / 100;\n';
+
 const code = (expected: number, other = 1.6): string => `import { doc, expect, param, parametrize, test } from '../fixtures';
-import { calculateTax } from '../../src/utils/price_utils';
+import { calculateTax } from '../../src/utils/tax';
 
 /** Tax rounding. */
 test.describe('TestRounding', { tag: '@unit' }, () => {
@@ -72,9 +75,10 @@ function scripted(answers: string[] = []) {
 let root: string;
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-'));
-  for (const item of ['src', 'tests', 'skills', 'tsconfig.json', 'playwright.config.ts']) {
+  for (const item of ['src', 'tests', 'shop', 'skills', 'tsconfig.json', 'playwright.config.ts']) {
     fs.cpSync(path.join(REPO, item), path.join(root, item), { recursive: true });
   }
+  fs.writeFileSync(path.join(root, 'src/utils/tax.ts'), TAX);
   fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(root, 'node_modules'));
   fs.writeFileSync(target(), code(1));
 });

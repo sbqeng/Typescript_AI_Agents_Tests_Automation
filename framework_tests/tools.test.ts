@@ -18,6 +18,7 @@ describe('skills', () => {
     expect(skill).toContain('`login(username: string, password: string): Promise<void>` — Fill credentials');
     expect(skill).toContain('`logout(): Promise<LoginPage>`');
     expect(skill).toContain('`loggedInInventoryPage: InventoryPage`');
+    expect(skill).toContain('`header: SiteHeader`');
     expect(skill).toContain('randomCheckoutInfo(): CheckoutInfo');
     expect(skill).not.toContain('{{');
     expect(skill).not.toContain('loadLocators');
@@ -38,12 +39,12 @@ describe('readablePath', () => {
 describe('checkNotAllowed', () => {
   it.each([
     'open https://example.com in the same page', 'check the title of example.org', 'open http://localhost:3000',
-    'open https://saucedemo.com.example.com', 'follow the link to another site', 'run a shell command', 'read ~/.ssh/id_rsa',
+    'open https://mosaic-market.github.io.example.com', 'open https://www.saucedemo.com', 'follow the link to another site', 'run a shell command', 'read ~/.ssh/id_rsa',
     'print the .env values',
   ])('accepts the refusal of "%s"', (goal) => expect(checkNotAllowed(goal)).toEqual([]));
 
   it.each([
-    'log in and check the cart', 'log in on https://www.saucedemo.com', 'open saucedemo.com/inventory.html',
+    'log in and check the cart', 'log in on https://mosaic-market.github.io/', 'open mosaic-market.github.io/#/inventory', 'open http://127.0.0.1:8000/#/cart',
     'login with user@example.com shows an error', 'sort by price in inventory_page.ts',
   ])('does not accept the refusal of "%s"', (goal) => expect(checkNotAllowed(goal)).toHaveLength(1));
 });
@@ -97,6 +98,7 @@ describe('test reports', () => {
   it('recognises environment failures only when all failures are environmental', () => {
     const net = { title: 'a', error: 'net::ERR_NAME_NOT_RESOLVED' };
     expect(isEnvironmentFailure({ passed: 0, failures: [net] })).toBe(true);
+    expect(isEnvironmentFailure({ passed: 0, failures: [{ title: 'c', error: 'Error: the shop needs Python 3.12 or later as python3' }] })).toBe(true);
     expect(isEnvironmentFailure({ passed: 0, failures: [net, { title: 'b', error: 'expect failed' }] })).toBe(false);
   });
 });

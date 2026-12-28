@@ -28,8 +28,12 @@ const isHidden = (node: ts.Node): boolean =>
 function describeClass(node: ts.ClassDeclaration, source: ts.SourceFile): string[] {
   const parent = node.heritageClauses?.[0]?.types[0]?.getText(source);
   const lines = [`- class \`${node.name?.text}\`${parent ? ` extends \`${parent}\`` : ''}${firstDocLine(node)}`];
-  const getters = node.members.filter(ts.isGetAccessor).map((g) => `\`${g.name.getText(source)}\``);
-  if (getters.length) lines.push(`  - Locator getters: ${getters.join(', ')}`);
+  const getters = node.members.filter(ts.isGetAccessor);
+  const locators = getters.filter((g) => g.type?.getText(source) === 'Locator').map((g) => `\`${g.name.getText(source)}\``);
+  if (locators.length) lines.push(`  - Locator getters: ${locators.join(', ')}`);
+  for (const g of getters.filter((other) => other.type?.getText(source) !== 'Locator')) {
+    lines.push(`  - \`${g.name.getText(source)}${g.type ? `: ${g.type.getText(source)}` : ''}\`${firstDocLine(g)}`);
+  }
   for (const member of node.members) {
     if (ts.isMethodDeclaration(member) && !isHidden(member)) {
       lines.push(`  - \`${member.name.getText(source)}${signature(member, source)}\`${firstDocLine(member)}`);

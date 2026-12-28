@@ -1,192 +1,145 @@
 import { doc, expect, param, parametrize, test } from '../fixtures';
+import { LAPIS, MARBLE, MAX_QUANTITY, OBSIDIAN, type Product, TERRACOTTA } from '../../src/data/products';
 
-const BACKPACK = 'sauce-labs-backpack';
-const BIKE_LIGHT = 'sauce-labs-bike-light';
-const ONESIE = 'sauce-labs-onesie';
+const names = (products: Product[]): string[] => products.map((product) => product.name);
 
-/** Adding/removing products updates the cart badge and the items shown on the cart page. */
+/** Adding, counting and removing products, on the inventory page and in the cart. */
 test.describe('TestCartManagement', { tag: '@e2e' }, () => {
-  parametrize<{ slugs: string[]; expectedCount: number }>('test_badge_counts_added_items', [
-    param({ slugs: [], expectedCount: 0 }, 'empty_cart_has_no_badge'), // edge: fresh cart
-    param({ slugs: [BACKPACK], expectedCount: 1 }, 'one_item'),
-    param({ slugs: [BACKPACK, BIKE_LIGHT], expectedCount: 2 }, 'two_items'),
-    param({ slugs: [BACKPACK, BIKE_LIGHT, ONESIE], expectedCount: 3 }, 'three_items'),
+  parametrize<{ products: Product[]; badge: string }>('test_added_products_are_counted_and_listed', [
+    param({ products: [LAPIS], badge: '1' }, 'one_product'),
+    param({ products: [LAPIS, TERRACOTTA], badge: '2' }, 'two_products'),
+    param({ products: [OBSIDIAN, LAPIS, MARBLE], badge: '3' }, 'three_products'),
   ], {
-    annotation: doc('The badge equals the number of distinct products added (and is absent at zero).'),
-  }, ({ slugs, expectedCount }) => async ({ loggedInInventoryPage: page }) => {
-    await test.step(`1. Add ${slugs.length} product(s) to the cart`, async () => {
-      for (const slug of slugs) {
-        await page.addToCart(slug);
-      }
+    annotation: doc('The badge counts the sheets, and the cart lists the products in the order they were added.'),
+  }, ({ products, badge }) => async ({ loggedInInventoryPage }) => {
+    await test.step(`1. Add ${names(products).join(', ')}`, async () => {
+      await loggedInInventoryPage.addToCart(...products);
     });
-    await test.step(`2. Assert the cart badge reads ${expectedCount}`, async () => {
-      expect(await page.cartItemCount()).toBe(expectedCount);
+    await test.step(`2. Expect the badge ${badge}`, async () => {
+      await expect(loggedInInventoryPage.header.cartBadge).toHaveText(badge);
+    });
+    await test.step('3. Open the cart and expect the products', async () => {
+      const cartPage = await loggedInInventoryPage.header.goToCart();
+      await expect(cartPage.itemNames).toHaveText(names(products));
     });
   });
 
-  parametrize('test_removing_items_from_inventory_clears_badge', [
-    param({ slugs: [BACKPACK] }, 'one_item'),
-    param({ slugs: [BACKPACK, BIKE_LIGHT] }, 'two_items'),
-    param({ slugs: [BACKPACK, BIKE_LIGHT, ONESIE] }, 'three_items'),
-    param({ slugs: ['test.allthethings()-t-shirt-(red)'] }, 'special_characters_slug'),
+  parametrize<{ added: Product[]; removed: Product[]; badge: string }>('test_removing_on_the_inventory_page', [
+    param({ added: [LAPIS], removed: [LAPIS], badge: '0' }, 'only_product'),
+    param({ added: [LAPIS, TERRACOTTA], removed: [LAPIS], badge: '1' }, 'one_of_two'),
+    param({ added: [LAPIS, TERRACOTTA, MARBLE], removed: [LAPIS, TERRACOTTA, MARBLE], badge: '0' }, 'all_three'),
   ], {
-    annotation: doc(
-      'Adding then removing every item leaves no cart badge. The edge cases matter because a larger cart or a ' +
-        'slug with dots and parentheses could leave an item behind.',
-    ),
-  }, ({ slugs }) => async ({ loggedInInventoryPage: page }) => {
-    await test.step(`1. Add then remove ${slugs.length} product(s)`, async () => {
-      for (const slug of slugs) {
-        await page.addToCart(slug);
-      }
-      await page.removeProducts(slugs, 'inventory');
+    annotation: doc('Removing products lowers the badge by those products only, and they can be added again.'),
+  }, ({ added, removed, badge }) => async ({ loggedInInventoryPage }) => {
+    await test.step(`1. Add ${names(added).join(', ')}, then remove ${names(removed).join(', ')}`, async () => {
+      await loggedInInventoryPage.addToCart(...added);
+      await loggedInInventoryPage.removeFromCart(...removed);
     });
-    await test.step('2. Assert there is no cart badge', async () => {
-      await expect(page.cartBadge).toHaveCount(0);
+    await test.step(`2. Expect the badge ${badge} and an Add button`, async () => {
+      await expect(loggedInInventoryPage.header.cartBadge).toHaveText(badge);
+      await expect(loggedInInventoryPage.addToCartButton(removed[0])).toBeVisible();
     });
   });
 
-  parametrize('test_removing_some_items_from_inventory_keeps_badge', [
-    param({ slugs: [BACKPACK, BIKE_LIGHT], removeSlugs: [BACKPACK], expectedCount: '1' }, 'one_of_two_removed'),
-  ], {
-    annotation: doc(
-      'Removing only some items on the inventory page must not clear the badge; it shows the number of items ' +
-        'still in the cart. This negative case matters because one removal could wrongly empty the whole cart.',
-    ),
-  }, ({ slugs, removeSlugs, expectedCount }) => async ({ loggedInInventoryPage: page }) => {
-    await test.step(`1. Add ${slugs.length} product(s) to the cart`, async () => {
-      for (const slug of slugs) {
-        await page.addToCart(slug);
-      }
+  parametrize('test_empty_cart_offers_a_way_back', [param({ message: 'Your cart is empty.' }, 'nothing_added')], {
+    annotation: doc('Edge: an empty cart says so, offers no checkout, and links to the patterns.'),
+  }, ({ message }) => async ({ loggedInInventoryPage }) => {
+    const cartPage = await test.step('1. Open the empty cart', async () => loggedInInventoryPage.header.goToCart());
+    await test.step('2. Expect the message and no checkout', async () => {
+      await expect(cartPage.emptyMessage).toHaveText(message);
+      await expect(cartPage.checkoutButton).toBeHidden();
     });
-    await test.step(`2. Remove ${removeSlugs.length} product(s) on the inventory page`, async () => {
-      await page.removeProducts(removeSlugs, 'inventory');
-    });
-    await test.step(`3. Assert the cart badge reads ${expectedCount}`, async () => {
-      await expect(page.cartBadge).toHaveText(expectedCount);
+    await test.step('3. Follow the link and expect the inventory', async () => {
+      await cartPage.browseLink.click();
+      await expect(cartPage.page).toHaveURL('/#/inventory');
     });
   });
 
-  parametrize('test_added_items_appear_on_cart_page', [
-    param({ slugs: [BACKPACK], expectedNames: ['Sauce Labs Backpack'] }, 'single'),
-    param({ slugs: [BACKPACK, BIKE_LIGHT], expectedNames: ['Sauce Labs Backpack', 'Sauce Labs Bike Light'] }, 'multiple'),
+  parametrize('test_quantity_changes_in_the_cart', [
+    param({ up: 2, down: 0, quantity: '3' }, 'up'),
+    param({ up: 2, down: 1, quantity: '2' }, 'up_and_down'),
+    param({ up: MAX_QUANTITY, down: 0, quantity: '20' }, 'stops_at_twenty'), // edge: one more click than allowed
   ], {
-    annotation: doc('Items added on the inventory page are listed, by name, on the cart page.'),
-  }, ({ slugs, expectedNames }) => async ({ loggedInInventoryPage: page }) => {
-    await test.step(`1. Add ${slugs.length} product(s)`, async () => {
-      for (const slug of slugs) {
-        await page.addToCart(slug);
-      }
+    annotation: doc('Plus and minus change the number of sheets, up to 20, and the badge follows.'),
+  }, ({ up, down, quantity }) => async ({ loggedInInventoryPage }) => {
+    const cartPage = await test.step('1. Add one sheet and open the cart', async () => {
+      await loggedInInventoryPage.addToCart(LAPIS);
+      return loggedInInventoryPage.header.goToCart();
     });
-    const cartPage = await test.step('2. Open the cart page', async () => page.goToCart());
-    await test.step(`3. Assert the cart lists ${JSON.stringify(expectedNames)}`, async () => {
-      await expect(cartPage.itemNames).toHaveText(expectedNames);
+    await test.step(`2. Click plus ${up} time(s) and minus ${down} time(s)`, async () => {
+      await cartPage.increase(LAPIS, up);
+      await cartPage.decrease(LAPIS, down);
+    });
+    await test.step(`3. Expect ${quantity} sheets`, async () => {
+      await expect(cartPage.quantity(LAPIS)).toHaveText(quantity);
+      await expect(cartPage.header.cartBadge).toHaveText(quantity);
     });
   });
 
-  parametrize('test_removing_one_item_on_cart_page', [
-    param({ slugToRemove: BACKPACK, expectedRemaining: ['Sauce Labs Bike Light'] }, 'remove_backpack'),
-    param({ slugToRemove: BIKE_LIGHT, expectedRemaining: ['Sauce Labs Backpack'] }, 'remove_bike_light'),
-  ], {
-    annotation: doc('Removing one of several items on the cart page leaves exactly the others behind.'),
-  }, ({ slugToRemove, expectedRemaining }) => async ({ loggedInInventoryPage: page }) => {
-    await test.step('1. Add the backpack and the bike light', async () => {
-      await page.addToCart(BACKPACK);
-      await page.addToCart(BIKE_LIGHT);
+  parametrize('test_last_sheet_removes_the_line', [param({ stays: [TERRACOTTA] }, 'other_line_stays')], {
+    annotation: doc('Edge: minus on the last sheet takes the product out, and the others stay.'),
+  }, ({ stays }) => async ({ loggedInInventoryPage }) => {
+    const cartPage = await test.step('1. Add two products and open the cart', async () => {
+      await loggedInInventoryPage.addToCart(LAPIS, ...stays);
+      return loggedInInventoryPage.header.goToCart();
     });
-    const cartPage = await test.step('2. Open the cart page', async () => page.goToCart());
-    await test.step(`3. Remove '${slugToRemove}'`, async () => {
-      await cartPage.remove(slugToRemove);
+    await test.step(`2. Click minus on ${LAPIS.name}`, async () => {
+      await cartPage.decrease(LAPIS);
     });
-    await test.step(`4. Assert the remaining items are ${JSON.stringify(expectedRemaining)}`, async () => {
-      await expect(cartPage.itemNames).toHaveText(expectedRemaining);
+    await test.step(`3. Expect only ${names(stays).join(', ')}`, async () => {
+      await expect(cartPage.itemNames).toHaveText(names(stays));
     });
   });
 
-  parametrize<{
-    initialSlugs: string[];
-    removeSlugs: string[];
-    removeFrom: 'inventory' | 'cart';
-    readdSlug: string;
-    cycles: number;
-    expectedCount: string;
-    expectedNames: string[];
-  }>('test_removed_item_can_be_added_again', [
-    param({
-      initialSlugs: [BACKPACK],
-      removeSlugs: [BACKPACK],
-      removeFrom: 'inventory',
-      readdSlug: BACKPACK,
-      cycles: 1,
-      expectedCount: '1',
-      expectedNames: ['Sauce Labs Backpack'],
-    }, 'removed_on_inventory_page'),
-    param({
-      initialSlugs: [BACKPACK],
-      removeSlugs: [BACKPACK],
-      removeFrom: 'cart',
-      readdSlug: BACKPACK,
-      cycles: 1,
-      expectedCount: '1',
-      expectedNames: ['Sauce Labs Backpack'],
-    }, 'removed_on_cart_page'),
-    param({
-      initialSlugs: [BACKPACK, BIKE_LIGHT],
-      removeSlugs: [BACKPACK],
-      removeFrom: 'inventory',
-      readdSlug: BACKPACK,
-      cycles: 1,
-      expectedCount: '2',
-      expectedNames: ['Sauce Labs Bike Light', 'Sauce Labs Backpack'], // re-added item is listed last
-    }, 'other_item_stays_in_cart'),
-    param({
-      initialSlugs: [BACKPACK],
-      removeSlugs: [BACKPACK],
-      removeFrom: 'inventory',
-      readdSlug: BACKPACK,
-      cycles: 3,
-      expectedCount: '1',
-      expectedNames: ['Sauce Labs Backpack'],
-    }, 'repeated_remove_and_readd'),
-    param({
-      initialSlugs: [BACKPACK, BIKE_LIGHT],
-      removeSlugs: [BACKPACK, BIKE_LIGHT],
-      removeFrom: 'inventory',
-      readdSlug: BACKPACK,
-      cycles: 1,
-      expectedCount: '1',
-      expectedNames: ['Sauce Labs Backpack'],
-    }, 'other_removed_item_stays_removed'),
+  parametrize('test_removed_line_can_be_undone', [
+    param({ quantity: '1', increase: 0 }, 'one_sheet'),
+    param({ quantity: '3', increase: 2 }, 'three_sheets'),
   ], {
-    annotation: doc(
-      'A removed product can be re-added and is counted and listed exactly once. The edge and negative cases ' +
-        'matter because a remove/re-add could duplicate the item, disturb other cart items, or bring back ' +
-        'other removed products.',
-    ),
-  }, ({ initialSlugs, removeSlugs, removeFrom, readdSlug, cycles, expectedCount, expectedNames }) => async ({
-    loggedInInventoryPage: page,
-  }) => {
-    await test.step(`1. Add ${initialSlugs.length} product(s) to the cart`, async () => {
-      for (const slug of initialSlugs) {
-        await page.addToCart(slug);
-      }
+    annotation: doc('Removing a product in the cart says so, and Undo brings it back with all its sheets.'),
+  }, ({ quantity, increase }) => async ({ loggedInInventoryPage }) => {
+    const cartPage = await test.step(`1. Put ${quantity} sheet(s) in the cart`, async () => {
+      await loggedInInventoryPage.addToCart(LAPIS);
+      const opened = await loggedInInventoryPage.header.goToCart();
+      await opened.increase(LAPIS, increase);
+      return opened;
     });
-
-    await test.step(`2. Remove on the ${removeFrom} page and re-add '${readdSlug}', ${cycles} time(s)`, async () => {
-      for (let cycle = 0; cycle < cycles; cycle += 1) {
-        await page.removeProducts(removeSlugs, removeFrom);
-        await page.addToCart(readdSlug);
-      }
+    await test.step('2. Remove the product and expect the message', async () => {
+      await cartPage.remove(LAPIS);
+      await expect(cartPage.header.toast).toContainText(`${LAPIS.name} removed from your cart.`);
+      await expect(cartPage.itemNames).toHaveCount(0);
     });
-
-    await test.step(`3. Assert the cart badge reads ${expectedCount}`, async () => {
-      await expect(page.cartBadge).toHaveText(expectedCount);
+    await test.step(`3. Undo and expect ${quantity} sheet(s) again`, async () => {
+      await cartPage.header.undoButton.click();
+      await expect(cartPage.quantity(LAPIS)).toHaveText(quantity);
+      await expect(cartPage.header.cartBadge).toHaveText(quantity);
     });
+  });
 
-    const cartPage = await test.step('4. Open the cart page', async () => page.goToCart());
+  parametrize('test_cart_survives_a_reload', [param({ products: [LAPIS, OBSIDIAN], badge: '2' }, 'two_products')], {
+    annotation: doc('Reloading the page keeps the cart.'),
+  }, ({ products, badge }) => async ({ loggedInInventoryPage }) => {
+    const cartPage = await test.step('1. Fill the cart, open it and reload', async () => {
+      await loggedInInventoryPage.addToCart(...products);
+      const opened = await loggedInInventoryPage.header.goToCart();
+      await opened.reload();
+      return opened;
+    });
+    await test.step('2. Expect the same products and badge', async () => {
+      await expect(cartPage.itemNames).toHaveText(names(products));
+      await expect(cartPage.header.cartBadge).toHaveText(badge);
+    });
+  });
 
-    await test.step(`5. Assert the cart lists ${JSON.stringify(expectedNames)}`, async () => {
-      await expect(cartPage.itemNames).toHaveText(expectedNames);
+  parametrize('test_continue_shopping_keeps_the_cart', [param({ badge: '1' }, 'one_product')], {
+    annotation: doc('Continue shopping leads back to the patterns, and the cart stays as it was.'),
+  }, ({ badge }) => async ({ loggedInInventoryPage }) => {
+    await test.step('1. Add a product, open the cart and continue shopping', async () => {
+      await loggedInInventoryPage.addToCart(LAPIS);
+      await (await loggedInInventoryPage.header.goToCart()).continueShopping();
+    });
+    await test.step(`2. Expect the inventory and the badge ${badge}`, async () => {
+      await expect(loggedInInventoryPage.page).toHaveURL('/#/inventory');
+      await expect(loggedInInventoryPage.header.cartBadge).toHaveText(badge);
     });
   });
 });

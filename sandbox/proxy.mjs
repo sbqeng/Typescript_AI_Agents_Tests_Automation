@@ -19,7 +19,7 @@ function log(verdict, site) {
 }
 
 const server = http.createServer((request, response) => {
-  // Plain http:// requests. Every allowed site uses https, which arrives as CONNECT below.
+  // Plain http:// requests. An allowed site uses https, which arrives as CONNECT below.
   log('refused', request.url ?? '');
   response.writeHead(403).end('The sandbox allows only https sites in sandbox/allowed_sites.txt\n');
 });

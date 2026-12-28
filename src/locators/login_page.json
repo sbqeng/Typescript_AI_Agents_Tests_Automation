@@ -1,6 +1,3 @@
 {
-  "username_input": "username",
-  "password_input": "password",
-  "login_button": "login-button",
-  "error_message": "error"
+  "error_box": "login-error"
 }

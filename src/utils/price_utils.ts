@@ -1,37 +1,28 @@
-export const TAX_RATE = 0.08;
+import { DISCOUNTS, type DiscountCode } from '../data/products';
 
-/** Raised when price text has no valid number after its final '$'. */
+/** Raised when a text is not a price as the shop shows it. */
 export class PriceParseError extends Error {
   override name = 'PriceParseError';
 }
 
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const PRICE = /^\$(\d+)\.(\d{2})(?: \/ sheet)?$/;
 
-/** Round to cents. `+ 0` turns -0 into 0 so results compare equal to plain 0. */
-function roundCents(value: number): number {
-  return Number(value.toFixed(2)) + 0;
-}
-
-/**
- * Convert a displayed price like '$29.99' or 'Item total: $45.98' into a number.
- *
- * Only the text after the final '$' counts, surrounding whitespace is ignored, and anything
- * that is not a plain decimal number throws instead of returning a silent wrong value.
- */
+/** The cents in a displayed price, e.g. 1450 for '$14.50' or '$14.50 / sheet'. Anything else throws. */
 export function parsePrice(priceText: string): number {
-  const amount = priceText.split('$').at(-1)!.trim();
-  if (!NUMBER.test(amount)) {
-    throw new PriceParseError(`Cannot parse a price from "${priceText}"`);
-  }
-  return Number(amount);
+  const match = PRICE.exec(priceText.trim());
+  if (!match) throw new PriceParseError(`Cannot parse a price from "${priceText}"`);
+  return Number(match[1]) * 100 + Number(match[2]);
 }
 
-/** Return the 8% sales tax SauceDemo applies to a subtotal, rounded to cents. */
-export function calculateTax(subtotal: number): number {
-  return roundCents(subtotal * TAX_RATE);
+/** Cents as the shop shows them, e.g. '$14.50' for 1450. */
+export function formatPrice(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
 }
 
-/** Return the final order total for a subtotal and its tax. */
-export function calculateTotal(subtotal: number, tax: number): number {
-  return roundCents(subtotal + tax);
+/** The cents left to pay after a discount code. Half a cent goes to the even cent, as in the shop. */
+export function discounted(cents: number, code?: DiscountCode): number {
+  const hundredths = cents * (100 - (code ? DISCOUNTS[code] : 0));
+  const whole = Math.floor(hundredths / 100);
+  const rest = hundredths % 100;
+  return rest > 50 || (rest === 50 && whole % 2 === 1) ? whole + 1 : whole;
 }

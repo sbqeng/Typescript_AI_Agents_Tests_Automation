@@ -20,13 +20,13 @@ Every test file MUST follow these rules. A checker enforces them before the test
 7. The body is split into numbered steps, restarting at 1 in each test: `await test.step('1. Add the item', async () => { ... })`.
 
 ## The body
-The body is a function of the case values that returns the test function: `({ slug, expected }) => async ({ loggedInInventoryPage }) => { ... }`.
+The body is a function of the case values that returns the test function: `({ product, expected }) => async ({ loggedInInventoryPage }) => { ... }`.
 The inner function MUST destructure the fixtures it uses. If it needs none, write `async () => { ... }`.
-NEVER write `if`/`else` or `switch` in the body: a test reads as a straight list of steps. When cases need different actions, use a page-object method that takes the difference as a parameter (e.g. `removeProducts(slugs, 'cart')`), or a small documented helper function above the `test.describe`. If the cases have little in common, write separate tests.
+NEVER write `if`/`else` or `switch` in the body: a test reads as a straight list of steps. When cases need different actions, use a page-object method that takes the difference as a parameter (e.g. `cartPage.increase(LAPIS, times)`), or a small documented helper function above the `test.describe`. If the cases have little in common, write separate tests.
 
 ## Imports
 - `import { doc, expect, param, parametrize, test } from '../fixtures';` (add `product` only if used). Unused imports are errors.
-- Library code by relative path: `import { STANDARD_USER } from '../../src/data/users';`
+- Library code by relative path: `import { LAPIS } from '../../src/data/products';`
 - Nothing else, except `import type { ... } from '@playwright/test'`.
 
 ## Assertions and waiting
@@ -40,7 +40,7 @@ NEVER write `if`/`else` or `switch` in the body: a test reads as a straight list
 - `x.page` anywhere except `expect(x.page).toHaveURL(...)` and `.toHaveTitle(...)`. For anything else, use a page-object method.
 - Playwright's own fixtures (`page`, `context`, `browser`, `request`, `playwright`). Use the fixtures in the index.
 - `goto(...)` with a path that doesn't start with `/` in the call itself. Write ``goto(`/${path}`)`` for a path from the case data.
-- HTTP calls (`.get(...)`, `.post(...)`). Pass `backtraceApiContext` to a helper from `src/api/`.
+- HTTP calls (`.get(...)`, `.post(...)`). Call a method of the `shopApi`, `annaApi` or `bobApi` fixture.
 - `x[name]` with a variable or an expression. Write the property name, or `.at(i)` for an index. To read a different property per case, put a function in the case values.
 - `test` or `x.page` under another name, `import ... as` or `import *` from `../fixtures`, and exports.
 - Code that reaches the machine or the network, or changes built-in objects: `process`, `fetch`, `eval`, timers, `.constructor`, `.prototype`, `evaluate(...)`, file uploads and screenshots.
@@ -51,19 +51,20 @@ NEVER write `if`/`else` or `switch` in the body: a test reads as a straight list
 ## Minimal template
 ```ts
 import { doc, expect, param, parametrize, test } from '../fixtures';
+import { LAPIS } from '../../src/data/products';
 
 /** What behaviour of which screen is under test. */
 test.describe('TestSomething', { tag: '@e2e' }, () => {
   parametrize('test_rule_name', [
-    param({ slug: 'sauce-labs-backpack', expected: '1' }, 'one_item'),
+    param({ product: LAPIS, expected: '1' }, 'one_item'),
   ], {
     annotation: doc('The rule being verified, and why the edge/negative cases matter.'),
-  }, ({ slug, expected }) => async ({ loggedInInventoryPage }) => {
+  }, ({ product, expected }) => async ({ loggedInInventoryPage }) => {
     await test.step('1. Add the item to the cart', async () => {
-      await loggedInInventoryPage.addToCart(slug);
+      await loggedInInventoryPage.addToCart(product);
     });
     await test.step(`2. Assert the badge reads ${expected}`, async () => {
-      await expect(loggedInInventoryPage.cartBadge).toHaveText(expected);
+      await expect(loggedInInventoryPage.header.cartBadge).toHaveText(expected);
     });
   });
 });
