@@ -100,6 +100,8 @@ export const FORBIDDEN_MEMBERS = new Set([
   'setInputFiles', 'setFiles', 'drop', 'screenshot', 'pdf', 'saveAs', 'createReadStream', 'storageState', 'setStorageState',
   'tracing', 'startTracing', 'stopTracing', 'startHar', 'stopHar', 'stopChunk', 'video', 'attach',
   'toHaveScreenshot', 'toMatchSnapshot',
+  // add matchers or fixtures
+  'extend',
   'waitForTimeout',
 ]);
 const SELECTOR_METHODS = /^(locator|getBy\w+)$/;
@@ -129,8 +131,13 @@ function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): stri
     else if (name.startsWith('_')) refuse(node, `'${name}' is private; use the public page-object members`);
     else if (name === 'page') {
       const call = parentCall(node);
-      if (!call || call.expression.getText() !== 'expect' || call.arguments[0] !== node) {
-        refuse(node, "'page' may only be used as expect(x.page), e.g. to check the URL; use page-object methods for the rest");
+      const isExpect = call?.expression.getText() === 'expect' && call.arguments[0] === node;
+      // Only these matchers: a custom one would be handed the raw page.
+      let matcher: ts.Node | undefined = call?.parent;
+      if (matcher && ts.isPropertyAccessExpression(matcher) && matcher.name.text === 'not') matcher = matcher.parent;
+      const allowed = matcher && ts.isPropertyAccessExpression(matcher) && ['toHaveURL', 'toHaveTitle'].includes(matcher.name.text);
+      if (!isExpect || !allowed) {
+        refuse(node, "'page' may only be used as expect(x.page).toHaveURL(...) or .toHaveTitle(...); use page-object methods for the rest");
       }
     } else if (name === 'stringify') {
       // Its second argument is a function that is handed every value inside an object.
@@ -159,6 +166,9 @@ function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): stri
     }
     if (ts.isIdentifier(node)) {
       if (FORBIDDEN_GLOBALS.has(node.text)) refuse(node, `'${node.text}' is not allowed in a test`);
+      const declares = (ts.isVariableDeclaration(node.parent) || ts.isParameter(node.parent) || ts.isFunctionDeclaration(node.parent)
+        || ts.isBindingElement(node.parent)) && node.parent.name === node;
+      if (declares && ['expect', 'test'].includes(node.text)) refuse(node, `do not declare your own '${node.text}'`);
       // Under another name, test.use() could set the command that starts the browser.
       const isName = (ts.isPropertyAccessExpression(node.parent) || ts.isPropertyAssignment(node.parent)) && node.parent.name === node;
       if (node.text === 'test' && !isName && !ts.isImportSpecifier(node.parent)) {

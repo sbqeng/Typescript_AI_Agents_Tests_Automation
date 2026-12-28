@@ -31,6 +31,8 @@ describe('safe code is accepted', () => {
   it.each([
     ['a page-object method', "await loginPage.login('a', 'b');"],
     ['a URL assertion', 'await expect(loginPage.page).toHaveURL(/inventory/);'],
+    ['a negative URL assertion', 'await expect(loginPage.page).not.toHaveURL(/cart/);'],
+    ['a title assertion', "await expect(loginPage.page).toHaveTitle('Swag Labs');"],
     ['a path on the site', "await loginPage.goto('/inventory.html');"],
     ['a path from the case data', 'await loginPage.goto(`/${path}`);'],
     ['JSON.stringify with one argument', 'JSON.stringify([path]);'],
@@ -66,31 +68,31 @@ describe('every forbidden name is rejected', () => {
 
 describe('G22: running code', () => {
   it.each([
-    ['the Function constructor', "[].constructor.constructor('return process')();"],
-    ['the async version', "Object.getPrototypeOf(async () => {}).constructor('x')();"],
-    ['a name built from parts', "([] as any)['const' + 'ructor'];"],
-    ['a name in a variable', "const k = 'x'; ([] as any)[k];"],
-    ['a computed name when destructuring', "const { ['const' + 'ructor']: F } = [] as any;"],
-    ['destructuring into a variable', 'let F; ({ constructor: F } = [] as any);'],
-    ['destructuring in a loop', 'let F; for ({ constructor: F } of [[]] as any) {}'],
-    ['an escaped name', "\\u0065val('1');"],
-    ['a dynamic import', "await import('node:fs');"],
-  ])('%s', (_name, line) => expect(problems(withLine(line))).not.toEqual([]));
+    ['the Function constructor', "[].constructor.constructor('return process')();", 'constructor() is not allowed in a test'],
+    ['the async version', "Object.getPrototypeOf(async () => {}).constructor('x')();", 'constructor() is not allowed in a test'],
+    ['a name built from parts', "([] as any)['const' + 'ructor'];", "['const' + 'ructor'] is not allowed; write the property name, or use .at(i) for an index"],
+    ['a name in a variable', "const k = 'x'; ([] as any)[k];", '[k] is not allowed; write the property name, or use .at(i) for an index'],
+    ['a computed name when destructuring', "const { ['const' + 'ructor']: F } = [] as any;", 'computed names are not allowed when destructuring'],
+    ['destructuring into a variable', 'let F; ({ constructor: F } = [] as any);', 'destructure with const { ... } = x, not into existing variables'],
+    ['destructuring in a loop', 'let F; for ({ constructor: F } of [[]] as any) {}', 'destructure with const { ... } = x, not into existing variables'],
+    ['an escaped name', "\\u0065val('1');", "'eval' is not allowed in a test"],
+    ['a dynamic import', "await import('node:fs');", 'dynamic import is not allowed'],
+  ])('%s', (_name, line, problem) => expect(problems(withLine(line)).join('\n')).toContain(problem));
 
   it.each([
-    ['import x = require()', "import fs = require('node:fs');"],
-    ['export from', "export * from 'node:fs';"],
-    ['fixtures under another name', "import { test as t } from '../fixtures';"],
-    ['all fixtures as one object', "import * as f from '../fixtures';"],
-  ])('%s', (_name, line) => expect(problems(withLine('', { imports: `${FIXTURES}\n${line}` }))).not.toEqual([]));
+    ['import x = require()', "import fs = require('node:fs');", "'import x = ...' is not allowed"],
+    ['export from', "export * from 'node:fs';", 'a test file exports nothing'],
+    ['fixtures under another name', "import { test as t } from '../fixtures';", "import from '../fixtures' by name, without 'as' or '*'"],
+    ['all fixtures as one object', "import * as f from '../fixtures';", "import from '../fixtures' by name, without 'as' or '*'"],
+  ])('%s', (_name, line, problem) => expect(problems(withLine('', { imports: `${FIXTURES}\n${line}` })).join('\n')).toContain(problem));
 
   it.each([
-    ['test.use', "test.use({ launchOptions: { executablePath: '/bin/sh' } });"],
-    ['test under another name', "const t = test; t.use({ launchOptions: { executablePath: '/bin/sh' } });"],
-    ['test.use in brackets', "test['use']({});"],
-    ['test.describe under another name', 'const d = test.describe;'],
-    ['test inside an object', 'const o = { test };'],
-  ])('%s', (_name, line) => expect(problems(withLine(line))).not.toEqual([]));
+    ['test.use', "test.use({ launchOptions: { executablePath: '/bin/sh' } });", 'test.use is not allowed'],
+    ['test under another name', "const t = test; t.use({ launchOptions: { executablePath: '/bin/sh' } });", "'test' may only be used as test.describe(...) and test.step(...)"],
+    ['test.use in brackets', "test['use']({});", "'test' may only be used as test.describe(...) and test.step(...)"],
+    ['test.describe under another name', 'const d = test.describe;', "'test' may only be used as test.describe(...) and test.step(...)"],
+    ['test inside an object', 'const o = { test };', "'test' may only be used as test.describe(...) and test.step(...)"],
+  ])('%s', (_name, line, problem) => expect(problems(withLine(line)).join('\n')).toContain(problem));
 
   it('the playwright fixture, which can start any program', () => {
     expect(problems(withLine("await playwright.chromium.launch({ executablePath: '/bin/sh' });", { args: '{ loginPage, playwright }' })))
@@ -100,15 +102,18 @@ describe('G22: running code', () => {
 
 describe('getting at the raw page behind a page object, or at files', () => {
   it.each([
-    ['a JSON.stringify replacer', "JSON.stringify(loginPage, (_k, v) => { v.close(); return v; });"],
-    ['JSON.stringify under another name', 'const s = JSON.stringify;'],
-    ['JSON.stringify with spread arguments', 'JSON.stringify(...([loginPage, (_k: string, v: unknown) => v] as const));'],
-    ['Object.values', 'Object.values(loginPage);'],
-    ['a hand-made matcher', "expect(loginPage).toEqual({ page: { asymmetricMatch: (v: any) => v.close() } });"],
-    ['a computed key', "const o = { ['asymmetric' + 'Match']: (v: any) => v.close() };"],
-    ['a class that chooses its locators file', "class A extends LoginPage { static name = '../../package'; }"],
-    ['a file attached to the report', "await info.attach('x', { path: '/etc/passwd' });"],
-  ])('%s', (_name, line) => expect(problems(withLine(line, { args: '{ loginPage }, info' }))).not.toEqual([]));
+    ['a JSON.stringify replacer', "JSON.stringify(loginPage, (_k, v) => { v.close(); return v; });", 'JSON.stringify() may only be called with one argument'],
+    ['JSON.stringify under another name', 'const s = JSON.stringify;', 'JSON.stringify() may only be called with one argument'],
+    ['JSON.stringify with spread arguments', 'JSON.stringify(...([loginPage, (_k: string, v: unknown) => v] as const));', 'JSON.stringify() may only be called with one argument'],
+    ['Object.values', 'Object.values(loginPage);', "'Object' is not allowed in a test"],
+    ['a hand-made matcher', "expect(loginPage).toEqual({ page: { asymmetricMatch: (v: any) => v.close() } });", "'asymmetricMatch' is not allowed in a test"],
+    ['a computed key', "const o = { ['asymmetric' + 'Match']: (v: any) => v.close() };", 'computed property names are not allowed'],
+    ['a class that chooses its locators file', "class A extends LoginPage { static name = '../../package'; }", 'static members are not allowed'],
+    ['a custom matcher', 'expect.extend({ toX: (p: any) => p.close() });', 'extend() is not allowed in a test'],
+    ['a custom matcher on the page', 'await (expect(loginPage.page) as any).toX();', "'page' may only be used as expect(x.page).toHaveURL(...) or .toHaveTitle(...); use page-object methods for the rest"],
+    ['a function called expect', 'const expect = (p: any) => p; expect(loginPage.page).close();', "do not declare your own 'expect'"],
+    ['a file attached to the report', "await info.attach('x', { path: '/etc/passwd' });", 'attach() is not allowed in a test'],
+  ])('%s', (_name, line, problem) => expect(problems(withLine(line, { args: '{ loginPage }, info' })).join('\n')).toContain(problem));
 });
 
 describe('replacing a built-in function', () => {
@@ -131,27 +136,27 @@ describe('G23: reaching other sites', () => {
   });
 
   it.each([
-    ['page.goto', "await loginPage.page.goto('https://example.com');"],
-    ['page.request', "await loginPage.page.request.post('https://example.com');"],
-    ['page.context', 'loginPage.page.context();'],
-    ['page under another name', 'const p = loginPage.page;'],
-    ['page in brackets', "loginPage['page'].title();"],
-    ['page destructured', 'const { page } = loginPage;'],
-    ['the page of a locator', 'loginPage.errorMessage.page();'],
-    ['page passed to a function', 'String(loginPage.page);'],
-    ['page as the second argument of expect', "expect('x', loginPage.page);"],
-    ['page found among the values', "await (Object.values(loginPage) as any).at(0).goto('https://example.com');"],
-    ['a private member', '(loginPage.errorMessage as any)._frame;'],
-    ['a host that starts with the site', "await loginPage.goto('.example.com/');"],
-    ['a path that names a host', "await loginPage.goto('//example.com/');"],
-    ['a path that names a host, in a template', 'await loginPage.goto(`//${path}`);'],
-    ['a path that names a host, with a backslash', "await loginPage.goto('/\\\\example.com');"],
-    ['a path only known at run time', 'await loginPage.goto(path);'],
-    ['goto under another name', 'const g = loginPage.goto;'],
-    ['the API context', "await backtraceApiContext.get('https://example.com');"],
-  ])('%s', (_name, line) => expect(problems(withLine(line))).not.toEqual([]));
+    ['page.goto', "await loginPage.page.goto('https://example.com');", "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
+    ['page.request', "await loginPage.page.request.post('https://example.com');", 'post() is not allowed in a test'],
+    ['page.context', 'loginPage.page.context();', 'context() is not allowed in a test'],
+    ['page under another name', 'const p = loginPage.page;', "'page' may only be used as expect(x.page).toHaveURL(...) or .toHaveTitle(...); use page-object methods for the rest"],
+    ['page in brackets', "loginPage['page'].title();", "'page' may only be used as expect(x.page).toHaveURL(...) or .toHaveTitle(...); use page-object methods for the rest"],
+    ['page destructured', 'const { page } = loginPage;', "'page' may only be used as expect(x.page).toHaveURL(...) or .toHaveTitle(...); use page-object methods for the rest"],
+    ['the page of a locator', 'loginPage.errorMessage.page();', "'page' may only be used as expect(x.page).toHaveURL(...) or .toHaveTitle(...); use page-object methods for the rest"],
+    ['page passed to a function', 'String(loginPage.page);', "'page' may only be used as expect(x.page).toHaveURL(...) or .toHaveTitle(...); use page-object methods for the rest"],
+    ['page as the second argument of expect', "expect('x', loginPage.page);", "'page' may only be used as expect(x.page).toHaveURL(...) or .toHaveTitle(...); use page-object methods for the rest"],
+    ['page found among the values', "await (Object.values(loginPage) as any).at(0).goto('https://example.com');", "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
+    ['a private member', '(loginPage.errorMessage as any)._frame;', "'_frame' is private; use the public page-object members"],
+    ['a host that starts with the site', "await loginPage.goto('.example.com/');", "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
+    ['a path that names a host', "await loginPage.goto('//example.com/');", "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
+    ['a path that names a host, in a template', 'await loginPage.goto(`//${path}`);', "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
+    ['a path that names a host, with a backslash', "await loginPage.goto('/\\\\example.com');", "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
+    ['a path only known at run time', 'await loginPage.goto(path);', "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
+    ['goto under another name', 'const g = loginPage.goto;', "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
+    ['the API context', "await backtraceApiContext.get('https://example.com');", 'get() is not allowed in a test'],
+  ])('%s', (_name, line, problem) => expect(problems(withLine(line)).join('\n')).toContain(problem));
 
   it.each(['page', 'context', 'browser', 'request'])('the built-in %s fixture', (name) => {
-    expect(problems(withLine('', { args: `{ loginPage, ${name} }` }))).not.toEqual([]);
+    expect(problems(withLine('', { args: `{ loginPage, ${name} }` })).join('\n')).toMatch(/^line \d+: (\w+\(\) is not allowed|'page' may only be used)/);
   });
 });
