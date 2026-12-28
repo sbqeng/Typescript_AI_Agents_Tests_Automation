@@ -73,7 +73,9 @@ export const FORBIDDEN_GLOBALS = new Set([
   // reach the network
   'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource',
   // read a property without naming it
-  'Reflect', 'Proxy',
+  'Reflect', 'Proxy', 'Object', 'Symbol',
+  // a hand-made matcher, which is handed the raw objects behind a page object
+  'asymmetricMatch', '$$typeof',
   // run code after the test has ended
   'setTimeout', 'setInterval', 'setImmediate', 'queueMicrotask',
 ]);
@@ -86,25 +88,32 @@ export const FORBIDDEN_MEMBERS = new Set([
   'prepareStackTrace', 'captureStackTrace',
   // start a browser or a command, or leave the page under test (G23)
   'playwright', 'browser', 'context', 'request', 'launch', 'launchServer', 'launchPersistentContext', 'connect',
-  'connectOverCDP', 'newContext', 'newPage', 'newCDPSession',
+  'connectOverCDP', 'newContext', 'newPage', 'newCDPSession', 'newBrowserCDPSession', 'bind', 'contexts', 'pages',
+  'opener', 'executablePath', 'loadLocators',
   // send HTTP requests: the helpers in src/api/ do that (G23)
   'get', 'post', 'put', 'patch', 'delete', 'head',
   // run code in the browser, or replace what it loads
   '$', '$$', '$eval', '$$eval', 'evaluate', 'evaluateAll', 'evaluateHandle', 'waitForFunction', 'addInitScript',
   'addScriptTag', 'addStyleTag', 'setContent', 'exposeFunction', 'exposeBinding', 'route',
+  'routeFromHAR', 'routeWebSocket',
   // read or write files
-  'setInputFiles', 'screenshot', 'pdf', 'saveAs', 'storageState',
+  'setInputFiles', 'setFiles', 'drop', 'screenshot', 'pdf', 'saveAs', 'createReadStream', 'storageState', 'setStorageState',
+  'tracing', 'startTracing', 'stopTracing', 'startHar', 'stopHar', 'stopChunk', 'video', 'attach',
+  'toHaveScreenshot', 'toMatchSnapshot',
   'waitForTimeout',
 ]);
 const SELECTOR_METHODS = /^(locator|getBy\w+)$/;
 
-/** `({ a: b } = x)` or `for ({ a: b } of x)`: destructuring into existing variables. */
-function isDestructuringTarget(node: ts.Node): boolean {
+/** What an assignment writes to: `x = 1`, `x += 1`, `[x] = y`, `({ a: b } = y)` or `for (x of y)`. */
+function isAssigned(node: ts.Node): boolean {
   const { parent } = node;
-  if (ts.isBinaryExpression(parent)) return parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.left === node;
+  if (ts.isBinaryExpression(parent)) {
+    const { kind } = parent.operatorToken;
+    return kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment && parent.left === node;
+  }
   if (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) return parent.initializer === node;
   const nested = ts.isParenthesizedExpression(parent) || ts.isArrayLiteralExpression(parent) || ts.isSpreadElement(parent);
-  return nested && isDestructuringTarget(parent);
+  return nested && isAssigned(parent);
 }
 
 /** Code that could run commands, reach other sites or touch files. Aliases are refused too, so it can't be hidden. */
@@ -114,12 +123,20 @@ function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): stri
   const parentCall = (node: ts.Node): ts.CallExpression | undefined => (ts.isCallExpression(node.parent) ? node.parent : undefined);
 
   const checkMember = (node: ts.Node, name: string): void => {
-    if (FORBIDDEN_MEMBERS.has(name)) refuse(node, `${name}() is not allowed in a test`);
+    // As a plain name it is already refused as an identifier.
+    if (FORBIDDEN_GLOBALS.has(name) && !ts.isPropertyAccessExpression(node)) refuse(node, `'${name}' is not allowed in a test`);
+    else if (FORBIDDEN_MEMBERS.has(name)) refuse(node, `${name}() is not allowed in a test`);
     else if (name.startsWith('_')) refuse(node, `'${name}' is private; use the public page-object members`);
     else if (name === 'page') {
       const call = parentCall(node);
       if (!call || call.expression.getText() !== 'expect' || call.arguments[0] !== node) {
         refuse(node, "'page' may only be used as expect(x.page), e.g. to check the URL; use page-object methods for the rest");
+      }
+    } else if (name === 'stringify') {
+      // Its second argument is a function that is handed every value inside an object.
+      const call = parentCall(node);
+      if (call?.expression !== node || call.arguments.length !== 1 || ts.isSpreadElement(call.arguments[0])) {
+        refuse(node, 'JSON.stringify() may only be called with one argument');
       }
     } else if (name === 'goto') {
       const call = parentCall(node);
@@ -151,6 +168,15 @@ function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): stri
       }
     }
     if (ts.isPropertyAccessExpression(node)) checkMember(node, node.name.text);
+    if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && isAssigned(node)) {
+      refuse(node, `do not assign to ${node.getText()}; it could replace a built-in function`);
+    }
+    if (ts.isComputedPropertyName(node) && !ts.isBindingElement(node.parent)) refuse(node, 'computed property names are not allowed');
+    if ((ts.isPropertyAssignment(node) || ts.isMethodDeclaration(node)) && ts.isStringLiteralLike(node.name) && FORBIDDEN_GLOBALS.has(node.name.text)) {
+      refuse(node, `'${node.name.text}' is not allowed in a test`);
+    }
+    // `static name = ...` would choose which JSON file a page object reads.
+    if (node.kind === ts.SyntaxKind.StaticKeyword) refuse(node, 'static members are not allowed');
     if (ts.isElementAccessExpression(node)) {
       const key = node.argumentExpression;
       if (ts.isStringLiteralLike(key)) checkMember(node, key.text);
@@ -161,7 +187,7 @@ function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): stri
       if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) checkMember(node, key.text);
       else if (!ts.isNumericLiteral(key)) refuse(node, 'computed names are not allowed when destructuring');
     }
-    if (ts.isObjectLiteralExpression(node) && isDestructuringTarget(node)) {
+    if (ts.isObjectLiteralExpression(node) && isAssigned(node)) {
       refuse(node, 'destructure with const { ... } = x, not into existing variables');
     }
   });

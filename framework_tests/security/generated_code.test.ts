@@ -33,14 +33,23 @@ describe('safe code is accepted', () => {
     ['a URL assertion', 'await expect(loginPage.page).toHaveURL(/inventory/);'],
     ['a path on the site', "await loginPage.goto('/inventory.html');"],
     ['a path from the case data', 'await loginPage.goto(`/${path}`);'],
+    ['JSON.stringify with one argument', 'JSON.stringify([path]);'],
+    ['a variable that is assigned again', "let x = 'a'; x = path; x += 'b';"],
     ['a numeric index', "expect(['a'][0]).toBe('a');"],
     ['a regular expression test', 'expect(/x/.test(path)).toBe(true);'],
   ])('%s', (_name, line) => expect(problems(withLine(line))).toEqual([]));
 });
 
 describe('every forbidden name is rejected', () => {
-  it.each([...FORBIDDEN_GLOBALS])('the global %s', (name) => {
-    expect(problems(withLine(`${name};`)).join('\n')).toContain(`'${name}' is not allowed`);
+  describe.each([...FORBIDDEN_GLOBALS])('the global %s', (name) => {
+    it.each([
+      ['by name', `${name};`],
+      ['in brackets', `loginPage['${name}']('x');`],
+      ['destructured as text', `const { '${name}': f } = loginPage as any;`],
+      ['as a key', `const o = { '${name}': 1 };`],
+    ])('%s', (_how, line) => {
+      expect(problems(withLine(line)).join('\n')).toContain(`'${name}' is not allowed`);
+    });
   });
 
   describe.each([...FORBIDDEN_MEMBERS])('the member %s', (name) => {
@@ -87,6 +96,29 @@ describe('G22: running code', () => {
     expect(problems(withLine("await playwright.chromium.launch({ executablePath: '/bin/sh' });", { args: '{ loginPage, playwright }' })))
       .toContainEqual(expect.stringContaining('playwright() is not allowed'));
   });
+});
+
+describe('getting at the raw page behind a page object, or at files', () => {
+  it.each([
+    ['a JSON.stringify replacer', "JSON.stringify(loginPage, (_k, v) => { v.close(); return v; });"],
+    ['JSON.stringify under another name', 'const s = JSON.stringify;'],
+    ['JSON.stringify with spread arguments', 'JSON.stringify(...([loginPage, (_k: string, v: unknown) => v] as const));'],
+    ['Object.values', 'Object.values(loginPage);'],
+    ['a hand-made matcher', "expect(loginPage).toEqual({ page: { asymmetricMatch: (v: any) => v.close() } });"],
+    ['a computed key', "const o = { ['asymmetric' + 'Match']: (v: any) => v.close() };"],
+    ['a class that chooses its locators file', "class A extends LoginPage { static name = '../../package'; }"],
+    ['a file attached to the report', "await info.attach('x', { path: '/etc/passwd' });"],
+  ])('%s', (_name, line) => expect(problems(withLine(line, { args: '{ loginPage }, info' }))).not.toEqual([]));
+});
+
+describe('replacing a built-in function', () => {
+  it.each([
+    ['directly', "JSON.parse = (() => '') as any;"],
+    ['in brackets', "JSON['parse'] = (() => '') as any;"],
+    ['with another operator', "JSON.parse ??= (() => '') as any;"],
+    ['by array destructuring', "[JSON.parse] = [(() => '') as any];"],
+    ['in a loop', "for (JSON.parse of [(() => '') as any]) {}"],
+  ])('%s', (_name, line) => expect(problems(withLine(line)).join('\n')).toContain('do not assign to JSON'));
 });
 
 describe('G23: reaching other sites', () => {
