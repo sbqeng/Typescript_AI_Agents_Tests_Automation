@@ -34,13 +34,13 @@ test.describe('TestTelemetryPayloads', { tag: '@unit' }, () => {
   });
 
   parametrize('test_event_entry_shape', [
-    param({ build: validUniqueEventsPayload, eventsKey: 'unique_events', discriminatorKey: 'unique' }, 'unique_events'),
-    param({ build: validSummedEventsPayload, eventsKey: 'summed_events', discriminatorKey: 'metric_group' }, 'summed_events'),
+    param({ readEvents: () => validUniqueEventsPayload().unique_events, eventsKey: 'unique_events', discriminatorKey: 'unique' }, 'unique_events'),
+    param({ readEvents: () => validSummedEventsPayload().summed_events, eventsKey: 'summed_events', discriminatorKey: 'metric_group' }, 'summed_events'),
   ], {
     annotation: doc('Each payload carries exactly one event entry with `attributes` and its discriminator.'),
-  }, ({ build, eventsKey, discriminatorKey }) => async () => {
+  }, ({ readEvents, eventsKey, discriminatorKey }) => async () => {
     const event = await test.step(`1. Read the single entry from '${eventsKey}'`, async () => {
-      const events = build()[eventsKey] as Payload[];
+      const events = readEvents() as Payload[];
       expect(events).toHaveLength(1);
       return events[0];
     });

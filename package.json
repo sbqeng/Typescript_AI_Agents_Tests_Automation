@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "SauceDemo test suite (Playwright + TypeScript) and the agent framework that writes, runs and debugs its tests.",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "playwright test",
     "test:unit": "playwright test --grep @unit",
