@@ -45,6 +45,8 @@ NEVER write `if`/`else` or `switch` in the body: a test reads as a straight list
 - `test` or `x.page` under another name, `import ... as` or `import *` from `../fixtures`, and exports.
 - Code that reaches the machine or the network, or changes built-in objects: `process`, `fetch`, `eval`, timers, `.constructor`, `.prototype`, `evaluate(...)`, file uploads and screenshots.
 - `Object` and `Symbol`, assigning to a member (`x.y = z`), computed keys, `static` members, and `JSON.stringify` with more than one argument.
+- Node globals beyond the basic ones (`Array`, `Map`, `Math`, `JSON`, `URL`, `Promise`, ...), and assigning to any global.
+- A second parameter after the fixtures (Playwright's `testInfo`), snapshots, attachments and element handles.
 
 ## Minimal template
 ```ts

@@ -80,6 +80,15 @@ export const FORBIDDEN_GLOBALS = new Set([
   'setTimeout', 'setInterval', 'setImmediate', 'queueMicrotask',
 ]);
 
+/** The built-in names a test may use. Every other global of Node is refused, so a new one is refused by default. */
+export const ALLOWED_GLOBALS = new Set([
+  'undefined', 'NaN', 'Infinity', 'Array', 'String', 'Number', 'Boolean', 'BigInt', 'Date', 'RegExp', 'Promise', 'JSON', 'Math',
+  'Intl', 'Map', 'Set', 'WeakMap', 'WeakSet', 'Iterator', 'Error', 'AggregateError', 'EvalError', 'RangeError', 'ReferenceError',
+  'SyntaxError', 'TypeError', 'URIError', 'URL', 'URLSearchParams', 'parseInt', 'parseFloat', 'isNaN', 'isFinite',
+  'encodeURI', 'encodeURIComponent', 'decodeURI', 'decodeURIComponent', 'structuredClone', 'console',
+]);
+const NODE_GLOBALS = new Set(Object.getOwnPropertyNames(globalThis));
+
 /** Not allowed as a member of anything: `x.name`, `x['name']` or `const { name } = x`. */
 export const FORBIDDEN_MEMBERS = new Set([
   // lead to the Function constructor, or change built-in objects (G22)
@@ -89,7 +98,8 @@ export const FORBIDDEN_MEMBERS = new Set([
   // start a browser or a command, or leave the page under test (G23)
   'playwright', 'browser', 'context', 'request', 'launch', 'launchServer', 'launchPersistentContext', 'connect',
   'connectOverCDP', 'newContext', 'newPage', 'newCDPSession', 'newBrowserCDPSession', 'bind', 'contexts', 'pages',
-  'opener', 'executablePath', 'loadLocators',
+  'opener', 'executablePath', 'loadLocators', 'elementHandle', 'elementHandles', 'ownerFrame', 'mount',
+  'launchOptions', 'connectOptions', 'contextOptions',
   // send HTTP requests: the helpers in src/api/ do that (G23)
   'get', 'post', 'put', 'patch', 'delete', 'head',
   // run code in the browser, or replace what it loads
@@ -98,15 +108,15 @@ export const FORBIDDEN_MEMBERS = new Set([
   'routeFromHAR', 'routeWebSocket',
   // read or write files
   'setInputFiles', 'setFiles', 'drop', 'screenshot', 'pdf', 'saveAs', 'createReadStream', 'storageState', 'setStorageState',
-  'tracing', 'startTracing', 'stopTracing', 'startHar', 'stopHar', 'stopChunk', 'video', 'attach',
-  'toHaveScreenshot', 'toMatchSnapshot',
+  'tracing', 'startTracing', 'stopTracing', 'startHar', 'stopHar', 'stopChunk', 'video', 'attach', 'attachments',
+  'toHaveScreenshot', 'toMatchSnapshot', 'toMatchAriaSnapshot',
   // add matchers or fixtures
   'extend',
   'waitForTimeout',
 ]);
 const SELECTOR_METHODS = /^(locator|getBy\w+)$/;
 
-/** What an assignment writes to: `x = 1`, `x += 1`, `[x] = y`, `({ a: b } = y)` or `for (x of y)`. */
+/** What an assignment writes to: `x = 1`, `x += 1`, `x++`, `(x as any) = 1`, `[x] = y`, `({ a: b } = y)` or `for (x of y)`. */
 function isAssigned(node: ts.Node): boolean {
   const { parent } = node;
   if (ts.isBinaryExpression(parent)) {
@@ -114,8 +124,20 @@ function isAssigned(node: ts.Node): boolean {
     return kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment && parent.left === node;
   }
   if (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) return parent.initializer === node;
-  const nested = ts.isParenthesizedExpression(parent) || ts.isArrayLiteralExpression(parent) || ts.isSpreadElement(parent);
+  if (ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) {
+    return parent.operator === ts.SyntaxKind.PlusPlusToken || parent.operator === ts.SyntaxKind.MinusMinusToken;
+  }
+  const cast = ts.isAsExpression(parent) || ts.isTypeAssertionExpression(parent) || ts.isNonNullExpression(parent) || ts.isSatisfiesExpression(parent);
+  const nested = cast || ts.isParenthesizedExpression(parent) || ts.isArrayLiteralExpression(parent) || ts.isSpreadElement(parent);
   return nested && isAssigned(parent);
+}
+
+/** The name in `x.name`, `{ name: 1 }` or a class or type member: not a use of a variable called `name`. */
+function isMemberName(node: ts.Identifier): boolean {
+  const { parent } = node;
+  if (ts.isBindingElement(parent)) return parent.propertyName === node;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isClassElement(parent) || ts.isTypeElement(parent))
+    && parent.name === node;
 }
 
 /** Code that could run commands, reach other sites or touch files. Aliases are refused too, so it can't be hidden. */
@@ -166,9 +188,16 @@ function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): stri
     }
     if (ts.isIdentifier(node)) {
       if (FORBIDDEN_GLOBALS.has(node.text)) refuse(node, `'${node.text}' is not allowed in a test`);
-      const declares = (ts.isVariableDeclaration(node.parent) || ts.isParameter(node.parent) || ts.isFunctionDeclaration(node.parent)
-        || ts.isBindingElement(node.parent)) && node.parent.name === node;
-      if (declares && ['expect', 'test'].includes(node.text)) refuse(node, `do not declare your own '${node.text}'`);
+      else if (NODE_GLOBALS.has(node.text) && !isMemberName(node)) {
+        if (!ALLOWED_GLOBALS.has(node.text)) refuse(node, `the built-in '${node.text}' is not allowed in a test`);
+        // Playwright runs in the same process and would get the replacement.
+        else if (isAssigned(node)) refuse(node, `do not assign to the built-in '${node.text}'`);
+      }
+      const { parent } = node;
+      const declares = (ts.isVariableDeclaration(parent) || ts.isParameter(parent) || ts.isFunctionLike(parent) || ts.isClassLike(parent)
+        || ts.isBindingElement(parent)) && parent.name === node && !isMemberName(node);
+      const renames = ts.isImportSpecifier(parent) && parent.propertyName !== undefined && parent.name === node;
+      if ((declares || renames) && ['expect', 'test'].includes(node.text)) refuse(node, `do not declare your own '${node.text}'`);
       // Under another name, test.use() could set the command that starts the browser.
       const isName = (ts.isPropertyAccessExpression(node.parent) || ts.isPropertyAssignment(node.parent)) && node.parent.name === node;
       if (node.text === 'test' && !isName && !ts.isImportSpecifier(node.parent)) {
@@ -279,6 +308,11 @@ export function checkConventions(code: string, tier: Tier): string[] {
     if (!body) {
       problems.push(`${where}: has no body`);
       continue;
+    }
+    // A second parameter would be Playwright's TestInfo, which can attach files and skip the test.
+    const testFunction = ts.isArrowFunction(body) ? body.body : undefined;
+    if (!testFunction || !ts.isArrowFunction(testFunction) || testFunction.parameters.length > 1 || testFunction.parameters.some((q) => q.dotDotDotToken)) {
+      problems.push(`${where}: write the body as (values) => async ({ fixtures }) => { ... }, with no other parameters`);
     }
     const steps = calls(body, 'test.step').map((s) => leadingText(s.arguments[0]) ?? '');
     if (steps.length === 0) problems.push(`${where}: the body has no test.step(...)`);

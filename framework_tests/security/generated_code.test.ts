@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Page } from '@playwright/test';
 import { BASE_URL } from '../../src/pages/base_page';
 import { LoginPage } from '../../src/pages/login_page';
-import { checkConventions, FORBIDDEN_GLOBALS, FORBIDDEN_MEMBERS } from '../../tools/checks';
+import { ALLOWED_GLOBALS, checkConventions, FORBIDDEN_GLOBALS, FORBIDDEN_MEMBERS } from '../../tools/checks';
 
 /**
  * Attacks on the checks: test files a tricked agent could write. The checks run before a file is
@@ -38,6 +38,8 @@ describe('safe code is accepted', () => {
     ['JSON.stringify with one argument', 'JSON.stringify([path]);'],
     ['a variable that is assigned again', "let x = 'a'; x = path; x += 'b';"],
     ['a numeric index', "expect(['a'][0]).toBe('a');"],
+    ['a counter', 'let n = 0; n++; expect(n).toBe(1);'],
+    ['a key named like a built-in', "const o = { performance: 1 }; expect(o.performance).toBe(1);"],
     ['a regular expression test', 'expect(/x/.test(path)).toBe(true);'],
   ])('%s', (_name, line) => expect(problems(withLine(line))).toEqual([]));
 });
@@ -63,6 +65,19 @@ describe('every forbidden name is rejected', () => {
     ])('%s', (_how, line) => {
       expect(problems(withLine(line)).join('\n')).toContain(`${name}() is not allowed`);
     });
+  });
+});
+
+describe('built-in names of Node', () => {
+  const others = Object.getOwnPropertyNames(globalThis).filter((n) => /^[A-Za-z]\w*$/.test(n) && !ALLOWED_GLOBALS.has(n));
+
+  it.each(others)('%s is rejected', (name) => {
+    expect(problems(withLine(`${name};`)).join('\n')).toMatch(new RegExp(`'${name}' is not allowed in a test`));
+  });
+
+  it.each([...ALLOWED_GLOBALS])('%s may be used, but not replaced', (name) => {
+    expect(problems(withLine(`${name};`))).toEqual([]);
+    expect(problems(withLine(`(${name} as any) = 1;`)).join('\n')).toContain(`do not assign to the built-in '${name}'`);
   });
 });
 
@@ -112,14 +127,35 @@ describe('getting at the raw page behind a page object, or at files', () => {
     ['a custom matcher', 'expect.extend({ toX: (p: any) => p.close() });', 'extend() is not allowed in a test'],
     ['a custom matcher on the page', 'await (expect(loginPage.page) as any).toX();', "'page' may only be used as expect(x.page).toHaveURL(...) or .toHaveTitle(...); use page-object methods for the rest"],
     ['a function called expect', 'const expect = (p: any) => p; expect(loginPage.page).close();', "do not declare your own 'expect'"],
+    ['a class called expect', 'class expect extends LoginPage {}', "do not declare your own 'expect'"],
+    ['a page through an element handle', 'await loginPage.errorMessage.elementHandle();', 'elementHandle() is not allowed in a test'],
+    ['an ARIA snapshot, which writes a file', "await expect(loginPage.errorMessage).toMatchAriaSnapshot({ name: 'x' });", 'toMatchAriaSnapshot() is not allowed in a test'],
+    ['a file added to the attachments', "info.attachments.push({ name: 'x', contentType: 'text/plain', path: '/etc/passwd' });", 'attachments() is not allowed in a test'],
+    ['skipping through the test info', 'info.skip();', 'with no other parameters'],
     ['a file attached to the report', "await info.attach('x', { path: '/etc/passwd' });", 'attach() is not allowed in a test'],
   ])('%s', (_name, line, problem) => expect(problems(withLine(line, { args: '{ loginPage }, info' })).join('\n')).toContain(problem));
+});
+
+it.each([
+  ['a rest parameter', '...all'],
+  ['the test info after the fixtures', '{ loginPage }, ...rest'],
+])('the test info through %s', (_name, args) => {
+  expect(problems(withLine('', { args })).join('\n')).toContain('with no other parameters');
+});
+
+it('a source function imported as expect', () => {
+  const imports = `${FIXTURES}\nimport { LoginPage as expect } from '../../src/pages/login_page';`;
+  expect(problems(withLine('', { imports })).join('\n')).toContain("do not declare your own 'expect'");
 });
 
 describe('replacing a built-in function', () => {
   it.each([
     ['directly', "JSON.parse = (() => '') as any;"],
     ['in brackets', "JSON['parse'] = (() => '') as any;"],
+    ['through a cast', "(JSON.parse as any) = () => '';"],
+    ['through an old-style cast', "(<any>JSON.parse) = () => '';"],
+    ['through a non-null assertion', "JSON.parse! = (() => '') as any;"],
+    ['by counting', '(JSON.parse as any)++;'],
     ['with another operator', "JSON.parse ??= (() => '') as any;"],
     ['by array destructuring', "[JSON.parse] = [(() => '') as any];"],
     ['in a loop', "for (JSON.parse of [(() => '') as any]) {}"],
