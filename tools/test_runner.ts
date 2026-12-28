@@ -23,7 +23,7 @@ export interface RunOptions {
 
 export type RunTests = (root: string, file: string, reportPath: string, options?: RunOptions) => Promise<TestRun>;
 
-const stripAnsi = (text: string): string => text.replace(/\u001b\[[0-9;]*m/g, '');
+export const stripAnsi = (text: string): string => text.replace(/\u001b\[[0-9;]*m/g, '');
 
 /** Results come from Playwright's own JSON report, never from a model's account of them. */
 export function parseReport(report: JSONReport): TestRun {

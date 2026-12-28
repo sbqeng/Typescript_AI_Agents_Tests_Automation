@@ -28,6 +28,13 @@ export const LIMITS = {
   testRunTimeoutMs: 10 * 60_000,
 };
 
+/** Where agent-written tests run: `off` is on this machine, `docker` is in the sandbox (sandbox/README.md). */
+export function sandboxMode(env: NodeJS.ProcessEnv = process.env): 'off' | 'docker' {
+  const mode = env.SANDBOX || 'off';
+  if (mode !== 'off' && mode !== 'docker') throw new Error(`Unknown SANDBOX "${mode}". Use docker or off.`);
+  return mode;
+}
+
 /**
  * Which model a role uses, most specific first:
  * AGENT_EXECUTOR_MODEL (per role) > --local > AGENT_MODEL (all roles) > the cloud default.

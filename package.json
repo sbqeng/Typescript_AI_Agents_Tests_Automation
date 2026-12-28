@@ -12,6 +12,8 @@
     "agent": "tsx agent.ts",
     "debug": "tsx agent.ts --debug",
     "test:framework": "vitest run",
+    "test:sandbox": "vitest run --config vitest.sandbox.config.mts",
+    "sandbox": "tsx scripts/sandbox.ts",
     "parity": "tsx scripts/parity.ts"
   },
   "dependencies": {

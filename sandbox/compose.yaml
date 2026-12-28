@@ -1,0 +1,67 @@
+# The closed room for tests that the agents wrote. Started by tools/sandbox.ts, never by hand.
+# Each run gets its own containers, and they are removed afterwards.
+
+x-closed: &closed
+  # The same version as @playwright/test in package.json, pinned to exact contents.
+  image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+  pull_policy: never
+  init: true
+  user: pwuser
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  # The runner's report comes back through this log. The limit protects your disk.
+  logging: { driver: json-file, options: { max-size: 60m, max-file: "1" } }
+
+services:
+  # Runs the test. It has no network at all, only the proxy's socket.
+  runner:
+    <<: *closed
+    working_dir: /project
+    network_mode: none
+    depends_on: { proxy: { condition: service_healthy } }
+    mem_limit: 3g
+    memswap_limit: 3g
+    cpus: 4
+    pids_limit: 1024
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    # Everything the test can see of your environment.
+    environment:
+      HOME: /tmp
+      SANDBOX_PROXY: http://127.0.0.1:3128
+      PLAYWRIGHT_JSON_OUTPUT_FILE: /tmp/report.json
+    # Everything the test can see of your files.
+    volumes:
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${PROJECT_ROOT:?}/tests", target: /project/tests }
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${PROJECT_ROOT:?}/src", target: /project/src }
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${PROJECT_ROOT:?}/node_modules", target: /project/node_modules }
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${PROJECT_ROOT:?}/package.json", target: /project/package.json }
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${PROJECT_ROOT:?}/tsconfig.json", target: /project/tsconfig.json }
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${PROJECT_ROOT:?}/playwright.config.ts", target: /project/playwright.config.ts }
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: ./relay.mjs, target: /sandbox/relay.mjs }
+      - { type: volume, read_only: true, source: proxy, target: /proxy }
+
+  # The only way out. It runs our code, never a test's. It uses this machine's own network, because
+  # a VPN's firewall (NordVPN, for one) blocks Docker's networks. A test can only ask it for a site.
+  proxy:
+    <<: *closed
+    # Ends by itself if the laptop side was killed and couldn't clean up.
+    command: [timeout, "1800", node, /sandbox/proxy.mjs, /proxy/proxy.sock]
+    network_mode: host
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1
+    pids_limit: 64
+    volumes:
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: ./proxy.mjs, target: /sandbox/proxy.mjs }
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: ./allowed_sites.txt, target: /sandbox/allowed_sites.txt }
+      - { type: volume, source: proxy, target: /proxy }
+    healthcheck:
+      test: [CMD, node, -e, "require('net').connect('/proxy/proxy.sock').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 1s
+      retries: 20
+
+volumes:
+  # Holds only the proxy's socket. 1001 is pwuser, the user both containers run as.
+  proxy:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,uid=1001,mode=0700" }

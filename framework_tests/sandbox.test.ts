@@ -1,0 +1,91 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sandboxMode } from '../config';
+import { readReport, requireSandbox, sandboxImage } from '../tools/sandbox';
+
+const root = path.resolve(__dirname, '..');
+
+describe('SANDBOX setting', () => {
+  it('is off unless it is set', () => {
+    expect(sandboxMode({})).toBe('off');
+    expect(sandboxMode({ SANDBOX: 'docker' })).toBe('docker');
+  });
+
+  it('refuses a value it does not know, instead of running without the sandbox', () => {
+    expect(() => sandboxMode({ SANDBOX: 'Docker' })).toThrow('Unknown SANDBOX "Docker". Use docker or off.');
+  });
+
+  it('stops with the reason when Docker is missing', () => {
+    expect(() => requireSandbox('no-such-docker')).toThrow('The sandbox is on (SANDBOX=docker), but Docker is not running');
+  });
+});
+
+describe('the image', () => {
+  it('has the same Playwright version as package.json, and is pinned by digest', () => {
+    const { devDependencies } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> };
+    expect(sandboxImage()).toMatch(new RegExp(`:v${devDependencies['@playwright/test'].replaceAll('.', '\\.')}-noble@sha256:[0-9a-f]{64}$`));
+  });
+});
+
+describe('readReport', () => {
+  it('shows why nothing was written', () => {
+    expect(readReport('', 'some error').failures).toEqual([{ title: 'starting Playwright in the sandbox', error: 'some error' }]);
+  });
+
+  it.each(['not json', '{}', 'null', '{"suites":[{"specs":5}],"errors":[]}'])('counts %s as a failure, never as a pass', (text) => {
+    const run = readReport(text, '');
+    expect(run.passed).toBe(0);
+    expect(run.failures).toEqual([{ title: 'starting Playwright in the sandbox', error: 'the report could not be read' }]);
+  });
+});
+
+describe('the proxy', () => {
+  const socketPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-')), 'proxy.sock');
+  let proxy: ChildProcess;
+
+  beforeAll(async () => {
+    proxy = spawn(process.execPath, [path.join(root, 'sandbox/proxy.mjs'), socketPath]);
+    await new Promise((resolve) => proxy.stdout!.once('data', resolve));
+  });
+  afterAll(() => {
+    proxy.kill();
+    fs.rmSync(path.dirname(socketPath), { recursive: true, force: true });
+  });
+
+  const ask = (site: string): Promise<number> =>
+    new Promise((resolve, reject) => {
+      const request = http.request({ socketPath, method: 'CONNECT', path: site });
+      request.on('connect', (response, socket) => (socket.destroy(), resolve(response.statusCode!))).on('error', reject).end();
+    });
+
+  it.each([
+    'example.com:443',
+    'www.saucedemo.com:80',
+    'www.saucedemo.com:22',
+    'www.saucedemo.com.example.com:443',
+    'evil-www.saucedemo.com:443',
+    'www.saucedemo.com@example.com:443',
+    'localhost:443',
+    '127.0.0.1:443',
+    '169.254.169.254:80',
+    '[::1]:443',
+  ])('refuses %s', async (site) => {
+    expect(await ask(site)).toBe(403);
+  });
+
+  it('refuses plain http, even to this machine', async () => {
+    const target = http.createServer((_request, response) => void response.end('reached')).listen(0, '127.0.0.1');
+    await new Promise((resolve) => target.once('listening', resolve));
+    const status = await new Promise((resolve, reject) => {
+      const url = `http://127.0.0.1:${(target.address() as AddressInfo).port}/`;
+      http.get({ socketPath, path: url }, (response) => (response.resume(), resolve(response.statusCode))).on('error', reject);
+    });
+    target.close();
+    expect(status).toBe(403);
+  });
+});

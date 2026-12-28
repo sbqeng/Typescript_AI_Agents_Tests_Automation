@@ -269,7 +269,8 @@ Each verifier answer is saved as `verifier-N.json` in the run folder.
 > [!WARNING]
 > **What the checks can't catch:** a test that passes but checks the wrong thing. The debugger may
 > also change an expected value to match what the site does. Review every test before you keep it.
-> Blocking dangerous code guards against mistakes. It is not a security sandbox.
+> Blocking dangerous code guards against mistakes. It is not a security sandbox: for that, set
+> `SANDBOX=docker` ([sandbox/README.md](../sandbox/README.md)).
 
 ---
 

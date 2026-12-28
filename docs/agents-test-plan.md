@@ -314,7 +314,18 @@ minimums a little below the measured level.
 **Done when:** the score is recorded, every surviving change is explained or fixed, and the 90%
 target is met.
 
-### Phase 12: the sandbox (L, changes behaviour once switched on)
+### Phase 12: the sandbox (L, changes behaviour once switched on) ✅ 2026-12-28
+
+Done early, before phases 1 to 11. [sandbox/README.md](../sandbox/README.md) describes what was built.
+It differs from the plan below in four ways:
+
+- The runner has **no network at all**, only a socket to the proxy. The planned internal network
+  doesn't work on a laptop where a VPN's firewall blocks Docker's networks.
+- **No folder is writable**, not even for the report. It comes back as text.
+- It uses the image's Chromium, not Google Chrome.
+- The attacks are in `framework_tests/sandbox.docker.ts`, run by `npm run test:sandbox`.
+
+It is still `off` by default.
 
 Generated tests run in a container that has no access to your home folder or secrets, and can
 reach only the sites the suite needs.

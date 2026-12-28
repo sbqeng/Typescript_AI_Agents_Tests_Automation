@@ -1,0 +1,73 @@
+# The sandbox
+
+A closed container for the tests that the agents run. The checks in
+[tools/checks.ts](../tools/checks.ts) refuse the dangerous code we know about. The sandbox limits
+the damage from code that gets past them.
+
+It is **off by default**. To switch it on, put this in `.env`, or in front of one command:
+
+```bash
+SANDBOX=docker npm run debug -- test_logout_returns_to_login_page
+```
+
+## Set it up once
+
+You need Docker with Compose, usable without `sudo`. The image is a 1 GB download and takes 3.7 GB on
+disk. If it's missing, the command stops and prints the exact `docker pull` to run.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph HOST ["Your laptop"]
+        O["Orchestrator + agents"]
+        subgraph BOX ["runner container: no network"]
+            R["Playwright + the test"]
+        end
+        subgraph EDGE ["proxy container"]
+            P["Only the sites in<br/>allowed_sites.txt"]
+        end
+    end
+    O -->|"docker compose run"| R
+    R -->|"a private socket"| P
+    P --> NET(("The shop"))
+    R -.->|"the report, as text"| O
+```
+
+| A test in the sandbox… | |
+|:---|:---|
+| can read | `tests/`, `src/`, `node_modules/`, `package.json`, `tsconfig.json`, `playwright.config.ts` |
+| can write | Only to memory, which is gone afterwards |
+| can reach | Only the sites in [allowed_sites.txt](allowed_sites.txt) |
+| can't see | Your other files, `.env`, `.git`, your environment variables, Docker, your local network |
+| is limited to | 3 GB of memory, 4 processor cores, 1,024 processes, and the time limit in `config.ts` |
+
+If Docker isn't available, the command stops before any agent is called. It never runs the tests on
+your machine instead.
+
+## Commands
+
+| Command | What it does |
+|:---|:---|
+| `npm run sandbox` | Runs the whole suite in the sandbox, without agents. Also takes a folder or file, and a test name: `npm run sandbox -- tests/e2e test_logout` |
+| `npm run test:sandbox` | Runs harmless attacks on this machine, where they work, then in the sandbox, which must stop them |
+
+## Test another shop
+
+Change [allowed_sites.txt](allowed_sites.txt), and `BASE_URL` in `src/pages/base_page.ts`. Then run
+`npm run sandbox`: it ends with the sites that were asked for, and which were refused. In an agent run,
+the same list is `report-N-sites.txt` in the run folder. A refused page shows as
+`net::ERR_TUNNEL_CONNECTION_FAILED`.
+
+## What it doesn't do
+
+- **`npm test` doesn't use it**, and neither does a test that you run yourself with Playwright. A test
+  the agents saved runs on your machine then, so read it first.
+- **A test can lie about its result.** The report is written where the test runs, so harmful code could
+  claim that it passed.
+- **An allowed site stays reachable.** A test can send it anything that it can read, which is the
+  project's own tests and page objects. The proxy sees the site's name, not the content.
+- **It shares your computer's Linux kernel**, like every container. A flaw in the kernel or in Docker
+  could let code out.
+- **Traces aren't kept**, because nothing the test writes comes back except the report.
+- **It uses Playwright's Chromium**, not your installed Google Chrome.
