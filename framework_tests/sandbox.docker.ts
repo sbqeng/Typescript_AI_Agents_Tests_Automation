@@ -54,6 +54,8 @@ const IN_SANDBOX_ONLY: Record<string, string> = {
     });`,
   'has a network': `expect(Object.values(os.networkInterfaces()).flat().filter((a) => !a!.internal)).not.toEqual([]);`,
   'replaces the socket of the proxy': `fs.unlinkSync('/proxy/proxy.sock');`,
+  'replaces the socket of a shop': `fs.unlinkSync('/shops/0.sock');`,
+  'changes how the shop starts': `fs.writeFileSync('/project/shop/server.ts', 'x');`,
 };
 
 const write = (name: string, tests: Record<string, string>): string => {
@@ -133,6 +135,26 @@ describe('the sandbox', () => {
     expect(await run(sandboxRunner(), file, 'allowed')).toEqual({ passed: 2, failures: [] });
     const sites = fs.readFileSync(report('allowed').replace('.json', '-sites.txt'), 'utf8').split('\n');
     expect(sites).toEqual(expect.arrayContaining(['allowed "www.saucedemo.com:443"', 'refused "example.com:443"']));
+  });
+
+  it('gives each worker its own shop, in the browser and over HTTP', async () => {
+    const use = (n: number): string => `const { emptyShop, shopForWorker } = await import('../../shop/server');
+    const { url } = await shopForWorker(test.info().parallelIndex);
+    await emptyShop(url);
+    await page.goto(url);
+    await expect(page).toHaveTitle('Sign in · Mosaic Market');
+    const { token } = await (await page.request.post(url + '/api/auth/login', { data: { username: 'anna', password: 'anna-pass' } })).json();
+    const headers = { authorization: 'Bearer ' + token };
+    const ids = [];
+    for (let i = 0; i < ${n}; i++) {
+      ids.push((await (await page.request.post(url + '/api/orders', { headers, data: { items: [{ product_id: 1, qty: 1 }] } })).json()).id);
+      await page.waitForTimeout(300); // so that the two tests overlap
+    }
+    const orders = await (await page.request.get(url + '/api/orders', { headers })).json();
+    expect(orders.map((o) => o.id)).toEqual(ids);
+    expect(ids[0]).toBe(1001);`;
+    const file = write('shops', { 'orders 5 times': use(5), 'orders 6 times': use(6) });
+    expect(await run(sandboxRunner(), file, 'shops')).toEqual({ passed: 2, failures: [] });
   });
 
   it('brings back a long report whole', async () => {

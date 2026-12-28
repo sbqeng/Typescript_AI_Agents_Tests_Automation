@@ -54,6 +54,7 @@ mindmap
 |:---|:---|
 | Run the tests | [Quick start](#quick-start) |
 | Let the agents write a test | [Create a test with the agents](#create-a-test-with-the-agents) |
+| Try the new shop, Mosaic Market | [shop/README.md](shop/README.md) |
 | Keep agent-written tests away from my files | [Switch on the sandbox](#switch-on-the-sandbox) |
 | Find out why a test fails | [agents/README.md](agents/README.md#6-debug-an-existing-test) |
 | Write a test myself | [What a test looks like](#what-a-test-looks-like) |
@@ -115,7 +116,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    A["1️⃣ Check<br/>Docker"] --> B["2️⃣ Download<br/>the image"] --> C["3️⃣ Add a line<br/>to .env"] --> D["4️⃣ npm test"] --> E(["🔒 Protected"])
+    A["1️⃣ Check<br/>Docker"] --> B["2️⃣ Download<br/>images and shop"] --> C["3️⃣ Add a line<br/>to .env"] --> D["4️⃣ npm test"] --> E(["🔒 Protected"])
 
     classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
     classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
@@ -135,10 +136,12 @@ Compose), then [let your user run it without `sudo`](https://docs.docker.com/eng
 That gives your user, and every program you run, full control of the computer through Docker. The tests in
 the sandbox don't get it.
 
-**2. Download the image**, once. It is a 1 GB download and takes 3.7 GB on disk:
+**2. Download the two images and the shop**, once. The Playwright image is a 1 GB download and takes
+3.7 GB on disk. The Python image, which runs the [shop](shop/README.md), takes 75 MB:
 
 ```bash
-docker pull "$(grep -m1 -oE 'mcr[^ ]+' sandbox/compose.yaml)"
+grep -oE '(mcr|python)[^ ]+@sha256[^ ]+' sandbox/compose.yaml | xargs -n1 docker pull
+npm run shop:install
 ```
 
 **3. Switch it on.** This adds one line to `.env`, a file that stays on your computer:
@@ -162,7 +165,7 @@ npm test             # starts with "Running in the sandbox..."
 | Switch it off again | Delete the `SANDBOX=docker` line from `.env` |
 | See if anything was left running | `docker ps -a --filter name=agents-sandbox-` |
 | Remove leftovers, when no tests are running | `docker rm -f $(docker ps -aq --filter name=agents-sandbox-)` |
-| Free the 3.7 GB | `docker rmi "$(grep -m1 -oE 'mcr[^ ]+' sandbox/compose.yaml)"` |
+| Free the 3.8 GB | `docker rmi $(grep -oE '(mcr\|python)[^ ]+@sha256[^ ]+' sandbox/compose.yaml)` |
 
 How it works and what it doesn't protect against: [sandbox/README.md](sandbox/README.md).
 
@@ -210,7 +213,7 @@ is what the API tests cover.
 ## Commands
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"git0": "#2563eb", "gitBranchLabel0": "#ffffff", "cScale1": "#bfdbfe", "cScaleLabel1": "#1e3a8a", "cScale2": "#ddd6fe", "cScaleLabel2": "#4c1d95", "cScale3": "#a7f3d0", "cScaleLabel3": "#064e3b", "cScale4": "#fde68a", "cScaleLabel4": "#78350f"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"git0": "#2563eb", "gitBranchLabel0": "#ffffff", "cScale1": "#bfdbfe", "cScaleLabel1": "#1e3a8a", "cScale2": "#ddd6fe", "cScaleLabel2": "#4c1d95", "cScale3": "#a7f3d0", "cScaleLabel3": "#064e3b", "cScale4": "#fde68a", "cScaleLabel4": "#78350f", "cScale5": "#e2e8f0", "cScaleLabel5": "#1e293b"}}}%%
 mindmap
   root((npm))
     🧪 Tests
@@ -224,6 +227,9 @@ mindmap
     🔒 Sandbox
       npm run sandbox
       npm run test:sandbox
+    🏪 Shop
+      npm run shop:install
+      npm run shop
     🔧 Checks
       npm run typecheck
       npm run test:framework
@@ -244,6 +250,7 @@ mindmap
 | `npm run sandbox` | Run the tests in a [closed container](sandbox/README.md) that reaches only the shop |
 | `SANDBOX=off npm test` | Run on this machine when `.env` switches the sandbox on. The setting goes before the command, not after it |
 | `npm run test:sandbox` | Try harmless attacks on the sandbox, which must stop them |
+| `npm run shop:install` · `npm run shop` | Download [Mosaic Market](shop/README.md) once, then open it on this machine |
 | `npm run test:framework` | Test the agents themselves, without using Claude |
 | `npm run parity` | Check that every old Python test still has a TypeScript version |
 
@@ -402,8 +409,10 @@ flowchart LR
 │   └── orchestrator/   runs them in order: write_flow · debug_flow
 ├── skills/             the instructions the agents follow
 ├── tools/              checks, test runner, Claude Code connection
+├── shop/               starts Mosaic Market next to the tests
 ├── sandbox/            a closed container for agent-written tests, off by default
 ├── framework_tests/    tests of the agents
+├── .shop/              the downloaded shop (not in git)
 ├── runs/               a folder for every agent run (not in git)
 │
 ├── .github/workflows/  Claude's pull request review

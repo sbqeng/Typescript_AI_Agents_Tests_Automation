@@ -7,7 +7,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sandboxMode, sandboxSetting } from '../config';
 import { checkSettingPlace, sandboxArgs } from '../scripts/test';
-import { readReport, requireSandbox, sandboxImage } from '../tools/sandbox';
+import { readReport, requireSandbox, sandboxImages } from '../tools/sandbox';
 
 const root = path.resolve(__dirname, '..');
 
@@ -71,10 +71,12 @@ describe('the arguments of npm test in the sandbox', () => {
   });
 });
 
-describe('the image', () => {
-  it('has the same Playwright version as package.json, and is pinned by digest', () => {
+describe('the images', () => {
+  it('are pinned by digest, and Playwright has the same version as in package.json', () => {
     const { devDependencies } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> };
-    expect(sandboxImage()).toMatch(new RegExp(`:v${devDependencies['@playwright/test'].replaceAll('.', '\\.')}-noble@sha256:[0-9a-f]{64}$`));
+    expect(sandboxImages()).toHaveLength(2);
+    for (const image of sandboxImages()) expect(image).toMatch(/@sha256:[0-9a-f]{64}$/);
+    expect(sandboxImages()[0]).toMatch(new RegExp(`:v${devDependencies['@playwright/test'].replaceAll('.', '\\.')}-noble@sha256:[0-9a-f]{64}$`));
   });
 });
 

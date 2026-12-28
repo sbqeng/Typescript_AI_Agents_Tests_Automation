@@ -11,11 +11,13 @@ flowchart LR
             R["🧪 The test"]
         end
         P["🚪 Proxy container<br/>allowed_sites.txt"]
+        M["🏪 Shop container, no network<br/>Mosaic Market"]
     end
     O -->|"starts"| R
     R -.->|"report, as text"| O
     R -->|"asks for a site"| P
-    P -->|"on the list"| NET(["🌐 The shop"])
+    R -->|"uses"| M
+    P -->|"on the list"| NET(["🌐 saucedemo.com"])
     P --x|"refused"| WEB["Any other site"]
     R ~~~ F
 
@@ -25,7 +27,7 @@ flowchart LR
     classDef bad fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
     class O agent
     class R test
-    class P,NET good
+    class P,NET,M good
     class F,WEB bad
 ```
 
@@ -93,8 +95,8 @@ The wrong form breaks nothing. It stops and prints the right one.
 
 The steps and commands are in the [main README](../README.md#switch-on-the-sandbox).
 
-You need Docker with Compose, usable without `sudo`. The image is a 1 GB download and takes 3.7 GB on
-disk. If it's missing, the command stops and prints the exact `docker pull` to run.
+You need Docker with Compose, usable without `sudo`. The images take 3.8 GB on disk. If an image or the
+shop is missing, the command stops and prints the exact command to run.
 
 ## What a test can and can't do
 
@@ -105,6 +107,7 @@ mindmap
     ✅ Can
       Read tests, src, node_modules
       Open the allowed sites
+      Use its own Mosaic Market
       Write to memory
     ⛔ Can not
       See your files or .env
@@ -120,9 +123,9 @@ mindmap
 
 | A test in the sandbox… | |
 |:---|:---|
-| can read | `tests/`, `src/`, `node_modules/`, `package.json`, `tsconfig.json`, `playwright.config.ts` |
+| can read | `tests/`, `src/`, `node_modules/`, `shop/`, `package.json`, `tsconfig.json`, `playwright.config.ts` |
 | can write | Only to memory, which is gone afterwards |
-| can reach | Only the sites in [allowed_sites.txt](allowed_sites.txt) |
+| can reach | Only the sites in [allowed_sites.txt](allowed_sites.txt), and [Mosaic Market](../shop/README.md) in the container next to it |
 | can't see | Your other files, `.env`, `.git`, your environment variables, Docker, your local network |
 | is limited to | 3 GB of memory, 4 processor cores, 1,024 processes, and the time limit in `config.ts` |
 
@@ -137,7 +140,7 @@ your machine instead.
 | `npm run sandbox` | Runs the whole suite in the sandbox, whatever the setting. Also takes a folder or file, and a test name: `npm run sandbox -- tests/e2e test_logout` |
 | `npm run test:sandbox` | Runs harmless attacks on this machine, where they work, then in the sandbox, which must stop them |
 
-## Test another shop
+## Test another online shop
 
 ```mermaid
 flowchart LR

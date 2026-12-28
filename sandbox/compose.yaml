@@ -14,12 +14,12 @@ x-closed: &closed
   logging: { driver: json-file, options: { max-size: 60m, max-file: "1" } }
 
 services:
-  # Runs the test. It has no network at all, only the proxy's socket.
+  # Runs the test. It has no network at all, only the sockets of the proxy and the shops.
   runner:
     <<: *closed
     working_dir: /project
     network_mode: none
-    depends_on: { proxy: { condition: service_healthy } }
+    depends_on: { proxy: { condition: service_healthy }, shop: { condition: service_healthy } }
     mem_limit: 3g
     memswap_limit: 3g
     cpus: 4
@@ -29,6 +29,8 @@ services:
     environment:
       HOME: /tmp
       SANDBOX_PROXY: http://127.0.0.1:3128
+      # The shop of worker N is at this port + N (relay.mjs, shop/server.ts).
+      SANDBOX_SHOP_PORT: 8800
       PLAYWRIGHT_JSON_OUTPUT_FILE: /tmp/report.json
     # Everything the test can see of your files.
     volumes:
@@ -39,7 +41,9 @@ services:
       - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${PROJECT_ROOT:?}/tsconfig.json", target: /project/tsconfig.json }
       - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${PROJECT_ROOT:?}/playwright.config.ts", target: /project/playwright.config.ts }
       - { type: bind, read_only: true, bind: { create_host_path: false }, source: ./relay.mjs, target: /sandbox/relay.mjs }
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: ../shop, target: /project/shop }
       - { type: volume, read_only: true, source: proxy, target: /proxy }
+      - { type: volume, read_only: true, source: shops, target: /shops }
 
   # The only way out. It runs our code, never a test's. It uses this machine's own network, because
   # a VPN's firewall (NordVPN, for one) blocks Docker's networks. A test can only ask it for a site.
@@ -61,7 +65,36 @@ services:
       interval: 1s
       retries: 20
 
+  # Mosaic Market, one for each of the two test workers, because emptying a shop empties all of it.
+  # Outside the runner, so a test can only use it, not change its code. No network either.
+  shop:
+    <<: *closed
+    image: python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
+    user: "1001"
+    network_mode: none
+    command:
+      - sh
+      - -c
+      - |
+        export PYTHONPATH="/shop/source:$$(echo /shop/packages/*.whl | tr ' ' ':')"
+        python /serve.py /shops/0.sock & python /serve.py /shops/1.sock & sleep 1800
+    environment: { PYTHONDONTWRITEBYTECODE: "1", DEMO_SHOP_LOG: /dev/null }
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 2
+    pids_limit: 128
+    volumes:
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${SHOP_FOLDER:?}", target: /shop }
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: ../shop/serve.py, target: /serve.py }
+      - { type: volume, source: shops, target: /shops }
+    healthcheck:
+      test: [CMD, python, -c, "import socket; [socket.socket(socket.AF_UNIX).connect(f'/shops/{n}.sock') for n in (0, 1)]"]
+      interval: 1s
+      retries: 20
+
 volumes:
-  # Holds only the proxy's socket. 1001 is pwuser, the user both containers run as.
+  # Each holds only sockets. 1001 is pwuser, the user all the containers run as.
   proxy:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,uid=1001,mode=0700" }
+  shops:
     driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,uid=1001,mode=0700" }

@@ -25,7 +25,8 @@ export default defineConfig({
     // Use the installed Google Chrome, so `npx playwright install` is not required.
     // The sandbox has only Playwright's own Chromium.
     channel: sandboxProxy ? undefined : 'chrome',
-    proxy: sandboxProxy ? { server: sandboxProxy } : undefined,
+    // The shops run next to the test, not behind the proxy.
+    proxy: sandboxProxy ? { server: sandboxProxy, bypass: '127.0.0.1' } : undefined,
     headless: true,
     trace: 'retain-on-failure',
   },
