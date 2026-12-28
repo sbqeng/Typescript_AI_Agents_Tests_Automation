@@ -26,6 +26,8 @@ The wrong form breaks nothing. It stops and prints the right one.
 
 ## Set it up once
 
+The steps and commands are in the [main README](../README.md#switch-on-the-sandbox).
+
 You need Docker with Compose, usable without `sudo`. The image is a 1 GB download and takes 3.7 GB on
 disk. If it's missing, the command stops and prints the exact `docker pull` to run.
 

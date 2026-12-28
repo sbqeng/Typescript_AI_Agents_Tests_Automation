@@ -15,6 +15,7 @@ of AI agents that can plan, write, run and debug new tests for it.
 |:---|:---|
 | Run the tests | [Quick start](#quick-start) |
 | Let the agents write a test | [Create a test with the agents](#create-a-test-with-the-agents) |
+| Keep agent-written tests away from my files | [Switch on the sandbox](#switch-on-the-sandbox) |
 | Find out why a test fails | [agents/README.md](agents/README.md#6-debug-an-existing-test) |
 | Write a test myself | [What a test looks like](#what-a-test-looks-like) |
 | Understand or change the agents | **[agents/README.md](agents/README.md)** |
@@ -31,6 +32,64 @@ npm install          # once
 npm run test:unit    # fastest check: no browser
 npm test             # everything, against the live site
 ```
+
+To get the latest version later, on the `main` branch:
+
+```bash
+git pull
+npm install          # only does something when a package changed
+```
+
+---
+
+## Switch on the sandbox
+
+Agent-written tests are code that runs on your computer. The sandbox runs them in a closed Docker
+container instead: it can't see your files or passwords, and reaches only the shop. It is **off** until
+you switch it on.
+
+**1. Check Docker.** Both commands must work without `sudo`:
+
+```bash
+docker info
+docker compose version
+```
+
+If they don't, [install Docker Engine](https://docs.docker.com/engine/install/ubuntu/) (it includes
+Compose), then [let your user run it without `sudo`](https://docs.docker.com/engine/install/linux-postinstall/).
+That gives your user, and every program you run, full control of the computer through Docker. The tests in
+the sandbox don't get it.
+
+**2. Download the image**, once. It is a 1 GB download and takes 3.7 GB on disk:
+
+```bash
+docker pull "$(grep -m1 -oE 'mcr[^ ]+' sandbox/compose.yaml)"
+```
+
+**3. Switch it on.** This adds one line to `.env`, a file that stays on your computer:
+
+```bash
+printf '\nSANDBOX=docker\n' >> .env
+```
+
+**4. Try it:**
+
+```bash
+npm test             # starts with "Running in the sandbox..."
+```
+
+| Now I want to… | Command |
+|:---|:---|
+| Run the tests or the agents in the sandbox | The same commands as always |
+| Run one file, or tests by name | `npm test -- tests/e2e/test_login.ts` · `npm test -- -g "test_logout"` |
+| Watch the browser | `SANDBOX=off npx playwright test --headed` |
+| Run once without the sandbox | `SANDBOX=off npm test` (the setting goes **before** the command) |
+| Switch it off again | Delete the `SANDBOX=docker` line from `.env` |
+| See if anything was left running | `docker ps -a --filter name=agents-sandbox-` |
+| Remove leftovers, when no tests are running | `docker rm -f $(docker ps -aq --filter name=agents-sandbox-)` |
+| Free the 3.7 GB | `docker rmi "$(grep -m1 -oE 'mcr[^ ]+' sandbox/compose.yaml)"` |
+
+How it works and what it doesn't protect against: [sandbox/README.md](sandbox/README.md).
 
 ---
 
@@ -98,6 +157,8 @@ is what the API tests cover.
 | `npm run parity` | Check that every old Python test still has a TypeScript version |
 
 > [!NOTE]
+> With the sandbox on, the `npx playwright test` commands need `SANDBOX=off` in front.
+>
 > Run a single test with `-g "test_name"`. Filters like `file.ts:42` don't work here, because
 > Playwright sees every test as declared in `tests/fixtures.ts`.
 
