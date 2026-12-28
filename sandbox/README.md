@@ -1,8 +1,73 @@
 # The sandbox
 
-A closed container for the tests that the agents run. The checks in
-[tools/checks.ts](../tools/checks.ts) refuse the dangerous code we know about. The sandbox limits
-the damage from code that gets past them.
+**A locked room for tests that AI agents wrote.** The test gets the shop, and nothing else of yours.
+
+```mermaid
+flowchart LR
+    subgraph HOST ["💻 Your computer"]
+        F["🗂️ Your files<br/>and passwords"]
+        O["🤖 Orchestrator<br/>+ agents"]
+        subgraph BOX ["🔒 Runner container, no network"]
+            R["🧪 The test"]
+        end
+        P["🚪 Proxy container<br/>allowed_sites.txt"]
+    end
+    O -->|"starts"| R
+    R -.->|"report, as text"| O
+    R -->|"asks for a site"| P
+    P -->|"on the list"| NET(["🌐 The shop"])
+    P --x|"refused"| WEB["Any other site"]
+    R ~~~ F
+
+    classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    classDef bad fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+    class O agent
+    class R test
+    class P,NET good
+    class F,WEB bad
+```
+
+### Why it exists: three layers
+
+```mermaid
+flowchart LR
+    A["🤖 New test"] --> C["1️⃣ Checks<br/><i>refuse known tricks</i>"] --> S["2️⃣ Sandbox<br/><i>limits unknown tricks</i>"] --> Y["3️⃣ You<br/><i>review the test</i>"] --> OK(["✅ Keep it"])
+
+    classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    class A agent
+    class C,S test
+    class Y you
+    class OK good
+```
+
+The checks are in [tools/checks.ts](../tools/checks.ts).
+
+## On or off?
+
+```mermaid
+flowchart TB
+    Q{"SANDBOX=docker<br/>in .env?"}
+    Q -->|"no, the default"| OFF["💻 Everything runs<br/>on your computer"]
+    Q -->|"yes"| ON["🔒 npm test and the agents<br/>run in the sandbox"]
+    ON --> D{"Docker running?"}
+    D -->|"yes"| RUN(["✅ Tests run inside"])
+    D -->|"no"| STOP(["🛑 Stops with a message,<br/>never runs outside"])
+    ON --> X["SANDBOX=off before<br/>one command"] --> OFF
+
+    classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    classDef bad fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+    class Q,D,X you
+    class ON test
+    class RUN good
+    class OFF,STOP bad
+```
 
 It is **off by default**. To switch it on for everything, put `SANDBOX=docker` in `.env`. Then the agents
 and `npm test` use the sandbox, and Playwright refuses to run a test directly on your machine, also from
@@ -26,26 +91,31 @@ The wrong form breaks nothing. It stops and prints the right one.
 
 ## Set it up once
 
+The steps and commands are in the [main README](../README.md#switch-on-the-sandbox).
+
 You need Docker with Compose, usable without `sudo`. The image is a 1 GB download and takes 3.7 GB on
 disk. If it's missing, the command stops and prints the exact `docker pull` to run.
 
-## How it works
+## What a test can and can't do
 
 ```mermaid
-flowchart LR
-    subgraph HOST ["Your laptop"]
-        O["Orchestrator + agents"]
-        subgraph BOX ["runner container: no network"]
-            R["Playwright + the test"]
-        end
-        subgraph EDGE ["proxy container"]
-            P["Only the sites in<br/>allowed_sites.txt"]
-        end
-    end
-    O -->|"docker compose run"| R
-    R -->|"a private socket"| P
-    P --> NET(("The shop"))
-    R -.->|"the report, as text"| O
+%%{init: {"theme": "base", "themeVariables": {"git0": "#2563eb", "gitBranchLabel0": "#ffffff", "cScale1": "#a7f3d0", "cScaleLabel1": "#064e3b", "cScale2": "#fecaca", "cScaleLabel2": "#7f1d1d", "cScale3": "#fde68a", "cScaleLabel3": "#78350f"}}}%%
+mindmap
+  root((A test in<br/>the sandbox))
+    ✅ Can
+      Read tests, src, node_modules
+      Open the allowed sites
+      Write to memory
+    ⛔ Can not
+      See your files or .env
+      Reach other sites
+      Change the project
+      Use Docker
+    ⏱️ Limits
+      3 GB memory
+      4 processor cores
+      1024 processes
+      A time limit
 ```
 
 | A test in the sandbox… | |
@@ -69,6 +139,20 @@ your machine instead.
 
 ## Test another shop
 
+```mermaid
+flowchart LR
+    A["1️⃣ allowed_sites.txt<br/><i>add the address</i>"] --> B["2️⃣ base_page.ts<br/><i>change BASE_URL</i>"] --> C["3️⃣ npm run sandbox"] --> D{"Anything refused<br/>that you need?"}
+    D -->|"yes"| A
+    D -->|"no"| E(["✅ Done"])
+
+    classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    class A,B,C test
+    class D you
+    class E good
+```
+
 Change [allowed_sites.txt](allowed_sites.txt), and `BASE_URL` in `src/pages/base_page.ts`. Then run
 `npm run sandbox`: it ends with the sites that were asked for, and which were refused. In an agent run,
 the same list is `report-N-sites.txt` in the run folder. `failed` means that the site is allowed, but
@@ -76,6 +160,18 @@ couldn't be reached. A refused page shows as
 `net::ERR_TUNNEL_CONNECTION_FAILED`.
 
 ## What it doesn't do
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"git0": "#2563eb", "gitBranchLabel0": "#ffffff", "cScale1": "#fde68a", "cScaleLabel1": "#78350f", "cScale2": "#ddd6fe", "cScaleLabel2": "#4c1d95", "cScale3": "#bfdbfe", "cScaleLabel3": "#1e3a8a"}}}%%
+mindmap
+  root((Still possible))
+    🎭 A fake pass
+      Read a new test before you trust it
+    📤 Data sent to an allowed site
+      Only the project's own tests
+    🐧 A flaw in Linux or Docker
+      Keep both updated
+```
 
 - **A test can lie about its result.** The report is written where the test runs, so harmful code could
   claim that it passed. That can't be prevented from inside the same container. It gains little: with

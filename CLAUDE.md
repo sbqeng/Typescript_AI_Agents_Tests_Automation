@@ -78,6 +78,16 @@ is called. Running one file works; `file.ts:line` filters don't. Use `-g "test_n
 - `src/data/users.ts` — the six fixed accounts. They are public, printed on the login page.
 - `src/data/checkout_factory.ts` — random checkout details from Faker.
 
+## Documents
+
+People look at the pictures first, so every document (README, plan, guide, report) is visual first:
+
+- Open with a diagram that shows the main idea. Give each main section its own where one helps:
+  a flowchart for steps and decisions, a mind map for an overview, a chart for numbers.
+- Short text and tables come after the picture, and give the details. Commands are exact and in order.
+- Use Mermaid, which GitHub draws. Render every diagram and look at it in light and dark before you push.
+- Keep a diagram to about 10 boxes, with the same colours for the same things as in `README.md`.
+
 ## Changing the agents
 
 - No agent can write files or run commands. Only the orchestrator does, in plain code.
