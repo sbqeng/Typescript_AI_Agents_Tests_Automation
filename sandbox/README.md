@@ -71,7 +71,8 @@ your machine instead.
 
 Change [allowed_sites.txt](allowed_sites.txt), and `BASE_URL` in `src/pages/base_page.ts`. Then run
 `npm run sandbox`: it ends with the sites that were asked for, and which were refused. In an agent run,
-the same list is `report-N-sites.txt` in the run folder. A refused page shows as
+the same list is `report-N-sites.txt` in the run folder. `failed` means that the site is allowed, but
+couldn't be reached. A refused page shows as
 `net::ERR_TUNNEL_CONNECTION_FAILED`.
 
 ## What it doesn't do

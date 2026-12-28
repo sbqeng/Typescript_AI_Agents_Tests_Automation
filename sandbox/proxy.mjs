@@ -34,12 +34,19 @@ server.on('connect', (request, client, head) => {
   }
   log('allowed', site);
   const [host, port] = site.split(':');
-  const upstream = net.connect(Number(port), host, () => {
+  let connected = false;
+  // Node gives each address of a site 500 ms or less, which is too short over a slow network or a VPN.
+  const upstream = net.connect({ host, port: Number(port), autoSelectFamilyAttemptTimeout: 10_000 }, () => {
+    connected = true;
     client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
     upstream.write(head);
     upstream.pipe(client).pipe(upstream);
   });
-  upstream.on('error', () => client.destroy());
+  upstream.on('error', (error) => {
+    if (connected) return client.destroy();
+    log('failed', `${site} ${error.code}`);
+    client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+  });
   client.on('close', () => upstream.destroy());
 });
 

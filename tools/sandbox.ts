@@ -88,7 +88,7 @@ export const sandboxRunner = (timeoutMs = LIMITS.testRunTimeoutMs): RunTests => 
     const report = output.error ? '' : output.stdout;
     if (report.trim()) fs.writeFileSync(reportPath, report);
     const sites = spawnSync('docker', [...compose, 'logs', '--no-log-prefix', 'proxy'], { env, encoding: 'utf8' }).stdout ?? '';
-    fs.writeFileSync(reportPath.replace(/\.json$/, '-sites.txt'), sites.split('\n').filter((l) => /^(allowed|refused) /.test(l)).join('\n'));
+    fs.writeFileSync(reportPath.replace(/\.json$/, '-sites.txt'), sites.split('\n').filter((l) => /^(allowed|refused|failed) /.test(l)).join('\n'));
     // Our own clock, because the test could fake anything that the container says.
     const stopped = Date.now() - started >= timeoutMs;
     return readReport(report, stopped ? `the run was stopped at the time limit (${timeoutMs / 1000} s)` : startLog);

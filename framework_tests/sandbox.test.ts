@@ -103,9 +103,9 @@ describe('the proxy', () => {
     fs.rmSync(path.dirname(socketPath), { recursive: true, force: true });
   });
 
-  const ask = (site: string): Promise<number> =>
+  const ask = (site: string, at = socketPath): Promise<number> =>
     new Promise((resolve, reject) => {
-      const request = http.request({ socketPath, method: 'CONNECT', path: site });
+      const request = http.request({ socketPath: at, method: 'CONNECT', path: site });
       request.on('connect', (response, socket) => (socket.destroy(), resolve(response.statusCode!))).on('error', reject).end();
     });
 
@@ -122,6 +122,20 @@ describe('the proxy', () => {
     '[::1]:443',
   ])('refuses %s', async (site) => {
     expect(await ask(site)).toBe(403);
+  });
+
+  it('says why an allowed site could not be reached', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-down-'));
+    fs.copyFileSync(path.join(root, 'sandbox/proxy.mjs'), path.join(folder, 'proxy.mjs'));
+    fs.writeFileSync(path.join(folder, 'allowed_sites.txt'), '127.0.0.1:1\n');
+    const down = spawn(process.execPath, [path.join(folder, 'proxy.mjs'), path.join(folder, 'proxy.sock')]);
+    let output = '';
+    down.stdout.on('data', (chunk) => (output += chunk));
+    await new Promise((resolve) => down.stdout.once('data', resolve));
+    expect(await ask('127.0.0.1:1', path.join(folder, 'proxy.sock'))).toBe(502);
+    await expect.poll(() => output).toContain('failed "127.0.0.1:1 ECONNREFUSED"');
+    down.kill();
+    fs.rmSync(folder, { recursive: true, force: true });
   });
 
   it('refuses plain http, even to this machine', async () => {
