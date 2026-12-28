@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sandboxMode, sandboxSetting } from '../config';
-import { sandboxArgs } from '../scripts/test';
+import { checkSettingPlace, sandboxArgs } from '../scripts/test';
 import { readReport, requireSandbox, sandboxImage } from '../tools/sandbox';
 
 const root = path.resolve(__dirname, '..');
@@ -61,6 +61,10 @@ describe('the arguments of npm test in the sandbox', () => {
     [['tests/e2e', '-g', 'test_x'], { file: 'tests/e2e', grep: 'test_x' }],
     [['tests/e2e', 'test_x'], { file: 'tests/e2e', grep: 'test_x' }],
   ])('%j', (args, expected) => expect(sandboxArgs(args)).toEqual(expected));
+
+  it('explains a setting that was put after the command', () => {
+    expect(() => checkSettingPlace(['SANDBOX=off'])).toThrow('Put the setting before the command: SANDBOX=off npm test');
+  });
 
   it('refuses an option that the sandbox would ignore', () => {
     expect(() => sandboxArgs(['--headed'])).toThrow("Unknown option '--headed'");

@@ -28,6 +28,12 @@ export function sandboxArgs(args: string[]): { file: string; grep?: string } {
   }
 }
 
+/** `npm test SANDBOX=off` would look for a test file with that name. */
+export function checkSettingPlace(args: string[]): void {
+  const setting = args.find((a) => a.startsWith('SANDBOX='));
+  if (setting) throw new Error(`Put the setting before the command: ${setting} npm test`);
+}
+
 async function runInSandbox(args: string[]): Promise<number> {
   const { file, grep } = sandboxArgs(args);
   requireSandbox();
@@ -43,6 +49,7 @@ async function runInSandbox(args: string[]): Promise<number> {
 
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
+  checkSettingPlace(args);
   if (args[0] === '--sandbox') return runInSandbox(args.slice(1));
   return sandboxMode({ SANDBOX: sandboxSetting(root) }) === 'docker' ? runInSandbox(args) : runHere(args);
 }
