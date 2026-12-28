@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseEnv } from 'node:util';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
@@ -28,7 +31,13 @@ export const LIMITS = {
   testRunTimeoutMs: 10 * 60_000,
 };
 
-/** Where agent-written tests run: `off` is on this machine, `docker` is in the sandbox (sandbox/README.md). */
+/** SANDBOX from the shell, or else from .env. Reads only that name, so a test never gets the keys in .env. */
+export function sandboxSetting(root: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const file = path.join(root, '.env');
+  return env.SANDBOX ?? (fs.existsSync(file) ? parseEnv(fs.readFileSync(file, 'utf8')).SANDBOX : undefined);
+}
+
+/** Where tests run: `off` is on this machine, `docker` is in the sandbox (sandbox/README.md). */
 export function sandboxMode(env: NodeJS.ProcessEnv = process.env): 'off' | 'docker' {
   const mode = env.SANDBOX || 'off';
   if (mode !== 'off' && mode !== 'docker') throw new Error(`Unknown SANDBOX "${mode}". Use docker or off.`);

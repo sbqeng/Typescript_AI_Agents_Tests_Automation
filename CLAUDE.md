@@ -80,8 +80,8 @@ is called. Running one file works; `file.ts:line` filters don't. Use `-g "test_n
 - No agent can write files or run commands. Only the orchestrator does, in plain code.
 - The orchestrator never acts on a claim that ends a run or changes an expected value without
   checking it: in code where possible, with the verifier otherwise. Its rules are in `decide.ts`.
-- `SANDBOX=docker` runs the agents' tests in a closed container (`sandbox/README.md`). It is off by
-  default. After changing `sandbox/` or `tools/sandbox.ts`, run `npm run test:sandbox`, which needs
+- `SANDBOX=docker` runs the agents' tests and `npm test` in a closed container (`sandbox/README.md`), and
+  stops Playwright started directly. It is off by default. After changing `sandbox/` or `tools/sandbox.ts`, run `npm run test:sandbox`, which needs
   Docker. When `@playwright/test` changes version, change the image in `sandbox/compose.yaml` too.
 - TypeScript is pinned to 5.x: `tools/` uses its compiler API, which TypeScript 7 removed.
 - After changing `agents/`, `tools/` or `skills/`, run `npm run test:framework`.

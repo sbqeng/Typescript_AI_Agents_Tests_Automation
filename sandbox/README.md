@@ -4,7 +4,12 @@ A closed container for the tests that the agents run. The checks in
 [tools/checks.ts](../tools/checks.ts) refuse the dangerous code we know about. The sandbox limits
 the damage from code that gets past them.
 
-It is **off by default**. To switch it on, put this in `.env`, or in front of one command:
+It is **off by default**. To switch it on for everything, put `SANDBOX=docker` in `.env`. Then the agents
+and `npm test` use the sandbox, and Playwright refuses to run a test directly on your machine, also from
+an editor. To watch a browser or use another Playwright option, put `SANDBOX=off` in front of that one
+command, after reading the test.
+
+For one command only:
 
 ```bash
 SANDBOX=docker npm run debug -- test_logout_returns_to_login_page
@@ -49,7 +54,8 @@ your machine instead.
 
 | Command | What it does |
 |:---|:---|
-| `npm run sandbox` | Runs the whole suite in the sandbox, without agents. Also takes a folder or file, and a test name: `npm run sandbox -- tests/e2e test_logout` |
+| `npm test`, `npm run test:e2e`, ... | With `SANDBOX=docker`, run in the sandbox. They take a file or folder, and `--grep` |
+| `npm run sandbox` | Runs the whole suite in the sandbox, whatever the setting. Also takes a folder or file, and a test name: `npm run sandbox -- tests/e2e test_logout` |
 | `npm run test:sandbox` | Runs harmless attacks on this machine, where they work, then in the sandbox, which must stop them |
 
 ## Test another shop
@@ -61,10 +67,10 @@ the same list is `report-N-sites.txt` in the run folder. A refused page shows as
 
 ## What it doesn't do
 
-- **`npm test` doesn't use it**, and neither does a test that you run yourself with Playwright. A test
-  the agents saved runs on your machine then, so read it first.
 - **A test can lie about its result.** The report is written where the test runs, so harmful code could
-  claim that it passed.
+  claim that it passed. That can't be prevented from inside the same container. It gains little: with
+  the setting on, the saved test runs in the sandbox every time. Still, read a new test before you
+  trust its green result.
 - **An allowed site stays reachable.** A test can send it anything that it can read, which is the
   project's own tests and page objects. The proxy sees the site's name, not the content.
 - **It shares your computer's Linux kernel**, like every container. A flaw in the kernel or in Docker

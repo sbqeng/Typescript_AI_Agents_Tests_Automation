@@ -1,11 +1,12 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { sandboxMode } from '../config';
+import { sandboxMode, sandboxSetting } from '../config';
+import { sandboxArgs } from '../scripts/test';
 import { readReport, requireSandbox, sandboxImage } from '../tools/sandbox';
 
 const root = path.resolve(__dirname, '..');
@@ -22,6 +23,47 @@ describe('SANDBOX setting', () => {
 
   it('stops with the reason when Docker is missing', () => {
     expect(() => requireSandbox('no-such-docker')).toThrow('The sandbox is on (SANDBOX=docker), but Docker is not running');
+  });
+});
+
+describe('SANDBOX=docker in .env', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'setting-'));
+  fs.writeFileSync(path.join(folder, '.env'), 'SANDBOX=docker\nANTHROPIC_API_KEY=dummy\n');
+  afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
+
+  it('is used, unless the shell says otherwise', () => {
+    expect(sandboxSetting(folder, {})).toBe('docker');
+    expect(sandboxSetting(folder, { SANDBOX: 'off' })).toBe('off');
+    expect(sandboxSetting(path.join(folder, 'none'), {})).toBeUndefined();
+  });
+
+  it.each([
+    ['set in the shell', root, { SANDBOX: 'docker' }],
+    ['misspelled', root, { SANDBOX: 'Docker' }],
+    ['set in .env', folder, {}],
+  ])('stops Playwright started directly, when it is %s', (_how, project, extra) => {
+    if (project === folder) {
+      fs.copyFileSync(path.join(root, 'playwright.config.ts'), path.join(folder, 'playwright.config.ts'));
+      fs.symlinkSync(path.join(root, 'node_modules'), path.join(folder, 'node_modules'));
+    }
+    const { SANDBOX: _setting, ...env } = process.env;
+    const cli = path.join(root, 'node_modules/@playwright/test/cli.js');
+    const run = spawnSync(process.execPath, [cli, 'test', '--list'], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8' });
+    expect(run.status).toBe(1);
+    expect(run.stdout + run.stderr).toContain('SANDBOX is on, so tests may not run directly on this machine.');
+  });
+});
+
+describe('the arguments of npm test in the sandbox', () => {
+  it.each([
+    [[], { file: 'tests', grep: undefined }],
+    [['--grep', '@unit'], { file: 'tests', grep: '@unit' }],
+    [['tests/e2e', '-g', 'test_x'], { file: 'tests/e2e', grep: 'test_x' }],
+    [['tests/e2e', 'test_x'], { file: 'tests/e2e', grep: 'test_x' }],
+  ])('%j', (args, expected) => expect(sandboxArgs(args)).toEqual(expected));
+
+  it('refuses an option that the sandbox would ignore', () => {
+    expect(() => sandboxArgs(['--headed'])).toThrow("Unknown option '--headed'");
   });
 });
 

@@ -88,6 +88,7 @@ beforeAll(async () => {
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(project, 'node_modules'));
   fs.writeFileSync(path.join(project, '.env'), 'DUMMY=dummy');
   process.env.SANDBOX_TEST_DUMMY = 'dummy';
+  process.env.SANDBOX = 'off'; // the attacks run on this machine first
   server = http.createServer((_request, response) => void response.end('dummy')).listen(0, '0.0.0.0');
   await new Promise((resolve) => server.once('listening', resolve));
 });
