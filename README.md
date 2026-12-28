@@ -1,7 +1,24 @@
 # Typescript AI Agents Tests Automation
 
-A Playwright + TypeScript test suite for [saucedemo.com](https://www.saucedemo.com), plus a team
-of AI agents that can plan, write, run and debug new tests for it.
+**Tests for [saucedemo.com](https://www.saucedemo.com), and AI agents that write and debug them.**
+
+```mermaid
+flowchart LR
+    YOU(["👤 You"]) -->|"goal in plain English"| A["🤖 Agents<br/>plan · write · debug"]
+    YOU -->|"write by hand"| T["🧪 Tests<br/>unit · api · e2e"]
+    A -->|"only tests that pass"| T
+    T -->|"through page objects"| S(["🌐 The shop"])
+    T --> R(["📊 Report"])
+
+    classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    class YOU you
+    class A agent
+    class T test
+    class S,R good
+```
 
 > [!IMPORTANT]
 > **The agents run on a Claude subscription, no API key with API bill.**
@@ -10,6 +27,28 @@ of AI agents that can plan, write, run and debug new tests for it.
 > ```bash
 > npm run agent -- "add a test that a removed item can be added to the cart again"
 > ```
+
+### What you can do here
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"git0": "#2563eb", "gitBranchLabel0": "#ffffff", "cScale1": "#bfdbfe", "cScaleLabel1": "#1e3a8a", "cScale2": "#ddd6fe", "cScaleLabel2": "#4c1d95", "cScale3": "#a7f3d0", "cScaleLabel3": "#064e3b", "cScale4": "#fde68a", "cScaleLabel4": "#78350f"}}}%%
+mindmap
+  root((This project))
+    🧪 Test the shop
+      Run everything
+      Run one test
+      Watch the browser
+    🤖 Use the agents
+      Write a new test
+      Find why a test fails
+      Propose a fix
+    🔒 Stay safe
+      Checks on every test
+      Sandbox in Docker
+      You review the result
+    👀 Get reviews
+      Claude reads each pull request
+```
 
 | I want to… | Go to |
 |:---|:---|
@@ -23,6 +62,16 @@ of AI agents that can plan, write, run and debug new tests for it.
 ---
 
 ## Quick start
+
+```mermaid
+flowchart LR
+    A["📦 npm install<br/><i>once</i>"] --> B["⚡ npm run test:unit<br/><i>seconds, no browser</i>"] --> C["🌐 npm test<br/><i>everything, live site</i>"] --> D(["✅ Ready"])
+
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    class A,B,C test
+    class D good
+```
 
 You need **Node.js 22** and **Google Chrome**. For the agents you also need
 **[Claude Code](https://claude.com/claude-code)**, signed in with your subscription.
@@ -44,9 +93,35 @@ npm install          # only does something when a package changed
 
 ## Switch on the sandbox
 
-Agent-written tests are code that runs on your computer. The sandbox runs them in a closed Docker
-container instead: it can't see your files or passwords, and reaches only the shop. It is **off** until
-you switch it on.
+```mermaid
+flowchart TB
+    T["🤖 A test written by an agent"] --> Q{"SANDBOX=docker<br/>in .env?"}
+    Q -->|"no, the default"| L["💻 Runs directly<br/>on your computer"]
+    Q -->|"yes"| B["🔒 Runs in a closed<br/>Docker container"]
+    L --> L1["⚠️ Could read your files<br/>and reach any site"]
+    B --> B1["✅ Can't see your files,<br/>reaches only the shop"]
+
+    classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    classDef bad fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+    class T agent
+    class Q you
+    class L,L1 bad
+    class B,B1 good
+```
+
+**Four steps to switch it on:**
+
+```mermaid
+flowchart LR
+    A["1️⃣ Check<br/>Docker"] --> B["2️⃣ Download<br/>the image"] --> C["3️⃣ Add a line<br/>to .env"] --> D["4️⃣ npm test"] --> E(["🔒 Protected"])
+
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    class A,B,C,D test
+    class E good
+```
 
 **1. Check Docker.** Both commands must work without `sudo`:
 
@@ -93,37 +168,31 @@ How it works and what it doesn't protect against: [sandbox/README.md](sandbox/RE
 
 ---
 
-## The big picture
+## How the tests are built
 
 ```mermaid
 flowchart LR
-    YOU([👤 You]) -->|write by hand| T
-    YOU -->|goal in plain English| A["🤖 Agents<br/>plan · write · debug"]
-    A -->|only tests that pass| T["🧪 tests/<br/>unit · api · e2e"]
-    T -->|use| P["📄 src/<br/>page objects · data"]
-    P -->|drive Chrome| S(["🌐 saucedemo.com"])
-    T --> R["📊 Allure report"]
+    T["🧪 Test<br/><i>what should happen</i>"] --> P["📄 Page object<br/><i>how to do it</i>"] --> L["🏷️ Locators JSON<br/><i>where it is on the page</i>"] --> S(["🌐 The shop"])
 
-    classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:3px,color:#4c1d95
-    classDef test fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef out fill:#d1fae5,stroke:#059669,color:#064e3b
-    class A agent
+    classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
     class T,P test
-    class S,R out
+    class L you
+    class S good
 ```
 
-**Tests never contain selectors.** They call page objects, and page objects read the selectors
-from `src/locators/*.json`. When the site changes, you fix one place.
+**Tests never contain selectors.** When the site changes, you fix one place: `src/locators/*.json`.
 
 ---
 
 ## What is tested
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"pie1": "#93c5fd", "pie2": "#c4b5fd", "pie3": "#fcd34d", "pieSectionTextColor": "#111827", "pieOpacity": "1"}}}%%
-pie showData title Tests per level (24 December 2026)
+%%{init: {"theme": "base", "themeVariables": {"pie1": "#93c5fd", "pie2": "#c4b5fd", "pie3": "#fcd34d", "pieSectionTextColor": "#111827", "pieOpacity": "1", "pieTitleTextColor": "#7d8590", "pieLegendTextColor": "#7d8590"}}}%%
+pie showData title Tests per level (28 December 2026)
     "unit" : 50
-    "e2e" : 41
+    "e2e" : 47
     "api" : 6
 ```
 
@@ -140,6 +209,27 @@ is what the API tests cover.
 
 ## Commands
 
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"git0": "#2563eb", "gitBranchLabel0": "#ffffff", "cScale1": "#bfdbfe", "cScaleLabel1": "#1e3a8a", "cScale2": "#ddd6fe", "cScaleLabel2": "#4c1d95", "cScale3": "#a7f3d0", "cScaleLabel3": "#064e3b", "cScale4": "#fde68a", "cScaleLabel4": "#78350f"}}}%%
+mindmap
+  root((npm))
+    🧪 Tests
+      npm test
+      npm run test:unit
+      npm run test:api
+      npm run test:e2e
+    🤖 Agents
+      npm run agent
+      npm run debug
+    🔒 Sandbox
+      npm run sandbox
+      npm run test:sandbox
+    🔧 Checks
+      npm run typecheck
+      npm run test:framework
+      npm run parity
+```
+
 | Command | What it does |
 |:---|:---|
 | `npm test` | Run all tests |
@@ -153,6 +243,7 @@ is what the API tests cover.
 | `npm run typecheck` | Check the types |
 | `npm run sandbox` | Run the tests in a [closed container](sandbox/README.md) that reaches only the shop |
 | `SANDBOX=off npm test` | Run on this machine when `.env` switches the sandbox on. The setting goes before the command, not after it |
+| `npm run test:sandbox` | Try harmless attacks on the sandbox, which must stop them |
 | `npm run test:framework` | Test the agents themselves, without using Claude |
 | `npm run parity` | Check that every old Python test still has a TypeScript version |
 
@@ -167,10 +258,12 @@ is what the API tests cover.
 ## Create a test with the agents
 
 ```mermaid
-flowchart LR
-    G([Goal]) --> P[Planner] --> E[Executor] --> C{Checks} --> R{Run it}
-    R -->|passes| OK([✅ in tests/])
-    R -->|fails| D[Debugger] --> C
+flowchart TB
+    G(["🎯 Your goal"]) --> P["📋 Planner<br/><i>lists the cases</i>"] --> E["✍️ Executor<br/><i>writes the file</i>"] --> C["🛡️ Checks<br/><i>every rule</i>"]
+    C -->|"rule broken"| E
+    C -->|"ok"| R["▶️ Run it"]
+    R -->|"fails"| D["🔍 Debugger<br/><i>finds why</i>"] --> C
+    R -->|"passes"| OK(["✅ Saved in tests/<br/>You review it"])
 
     classDef agent fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
     classDef code fill:#fef3c7,stroke:#d97706,color:#78350f
@@ -178,6 +271,7 @@ flowchart LR
     class P,E,D agent
     class C,R code
     class OK good
+    class G code
 ```
 
 1. Run `npm run agent -- "your goal"`.
@@ -198,6 +292,20 @@ flowchart LR
 ---
 
 ## What a test looks like
+
+```mermaid
+flowchart TB
+    D["📦 describe: TestCart<br/><i>what is covered, one tag</i>"] --> P["📏 parametrize: test_badge_counts_items<br/><i>one rule</i>"]
+    P --> C["🎲 Cases<br/><i>one case = one test</i>"]
+    P --> S1["1. Act"] --> S2["2. Expect the exact result"]
+
+    classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    class D,P test
+    class C you
+    class S1,S2 good
+```
 
 ```ts
 import { doc, expect, param, parametrize, test } from '../fixtures';
@@ -234,6 +342,18 @@ against them. Full version:
 
 ## Claude reviews pull requests
 
+```mermaid
+flowchart LR
+    PR["🔀 Pull request<br/>opened or updated"] --> C["🤖 Claude reads it"] --> K["💬 Comments<br/>and a summary"] --> Y(["👤 You decide<br/>and merge"])
+
+    classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    class PR test
+    class C,K agent
+    class Y you
+```
+
 When a pull request is opened or updated, Claude reads it and comments on GitHub: one comment per
 problem, plus a short summary. It never edits, approves or merges. Drafts and forks are skipped.
 
@@ -245,6 +365,26 @@ The instructions and the model are in
 ---
 
 ## Project map
+
+```mermaid
+flowchart LR
+    subgraph SUITE ["🧪 The suite"]
+        T["tests/"] --> SRC["src/"]
+    end
+    subgraph AGENTS ["🤖 The agents"]
+        AG["agent.ts"] --> O["agents/<br/>orchestrator"] --> R["planner · executor<br/>debugger · verifier"]
+        O --> TL["tools/<br/>checks, runner"]
+        R -.->|"follow"| SK["skills/"]
+    end
+    TL -->|"runs"| BOX["🔒 sandbox/"] --> T
+
+    classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    class T,SRC test
+    class AG,O,R,TL,SK agent
+    class BOX good
+```
 
 ```text
 ├── tests/              the tests, in unit/ api/ e2e/
@@ -258,7 +398,7 @@ The instructions and the model are in
 │
 ├── agent.ts            the command you run
 ├── config.ts           models and limits
-├── agents/             planner · executor · debugger
+├── agents/             planner · executor · debugger · verifier
 │   └── orchestrator/   runs them in order: write_flow · debug_flow
 ├── skills/             the instructions the agents follow
 ├── tools/              checks, test runner, Claude Code connection
