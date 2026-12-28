@@ -4,8 +4,10 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { debugTest, findTest } from './agents/orchestrator/debug_flow';
 import { orchestrate } from './agents/orchestrator/write_flow';
-import { makeModel, modelSpec, ROLES, type Role } from './config';
+import { makeModel, modelSpec, ROLES, sandboxMode, type Role } from './config';
 import { RunLog } from './tools/run_log';
+import { requireSandbox, sandboxRunner } from './tools/sandbox';
+import { runPlaywright, type RunTests } from './tools/test_runner';
 
 const HELP = `Usage: npm run agent -- [--local] "testing goal in plain English"
        npm run debug -- [--runs 5] [--fix] [--local] test_name
@@ -22,7 +24,9 @@ Models: set AGENT_MODEL, or AGENT_PLANNER_MODEL / AGENT_EXECUTOR_MODEL / AGENT_D
 AGENT_VERIFIER_MODEL, to <provider>:<model>, where <provider> is:
   claude-code   your Claude subscription, through the installed Claude Code (default, model sonnet)
   anthropic     the Claude API; needs ANTHROPIC_API_KEY, from the environment or a .env file
-  ollama        a local model, e.g. ollama:qwen3.5-16k`;
+  ollama        a local model, e.g. ollama:qwen3.5-16k
+
+Set SANDBOX=docker to run the tests in a closed container that reaches only the shop: see sandbox/README.md.`;
 
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -47,11 +51,16 @@ async function main(): Promise<number> {
   const specs = ROLES.map((role) => [role, modelSpec(role, values)] as const);
   const models = Object.fromEntries(specs.map(([role, spec]) => [role, makeModel(spec)])) as Record<Role, ReturnType<typeof makeModel>>;
 
+  // Checked before any agent is called, so a missing Docker costs no Claude calls.
+  const sandboxed = sandboxMode() === 'docker';
+  if (sandboxed) requireSandbox();
+  const runTests = sandboxed ? sandboxRunner() : runPlaywright;
+
   if (values.debug) {
     const runs = Number(values.runs);
     if (!Number.isInteger(runs) || runs < 1 || runs > 50) throw new Error('--runs must be a whole number from 1 to 50.');
     if (positionals.length !== 1) throw new Error('Give one test name, e.g. npm run debug -- test_name --runs 5');
-    return debug(root, positionals[0], runs, values.fix ?? false, models, specs);
+    return debug(root, positionals[0], runs, values.fix ?? false, models, specs, runTests);
   }
 
   let goal = positionals.join(' ').trim();
@@ -67,7 +76,8 @@ async function main(): Promise<number> {
   const log = new RunLog(root, goal);
   log.step('orchestrator', `goal: ${goal}`);
   log.step('orchestrator', specs.map(([role, spec]) => `${role}=${spec}`).join('  '));
-  const outcome = await orchestrate({ root, goal, models, log });
+  log.step('orchestrator', whereTestsRun(runTests));
+  const outcome = await orchestrate({ root, goal, models, log, runTests });
 
   console.log(`\nStatus:  ${outcome.status}\nResult:  ${outcome.message}`);
   for (const f of outcome.failures) console.log(`  ✗ ${f.title}`);
@@ -76,6 +86,9 @@ async function main(): Promise<number> {
   console.log(`Details: ${path.relative(process.cwd(), log.dir)}/`);
   return outcome.status === 'passed' ? 0 : 1;
 }
+
+const whereTestsRun = (runTests: RunTests): string =>
+  runTests === runPlaywright ? 'tests run on this machine (SANDBOX=off)' : 'tests run in the sandbox (SANDBOX=docker)';
 
 function showExpectationChanges(changes: string[]): void {
   if (changes.length === 0) return;
@@ -90,11 +103,13 @@ async function debug(
   save: boolean,
   models: Record<Role, ReturnType<typeof makeModel>>,
   specs: (readonly [Role, string])[],
+  runTests: RunTests,
 ): Promise<number> {
   findTest(root, test); // a wrong name fails before a run folder is made
   const log = new RunLog(root, `debug ${test}`);
   log.step('orchestrator', specs.map(([role, spec]) => `${role}=${spec}`).join('  '));
-  const outcome = await debugTest({ root, test, runs, save, models, log });
+  log.step('orchestrator', whereTestsRun(runTests));
+  const outcome = await debugTest({ root, test, runs, save, models, log, runTests });
   const folder = path.relative(process.cwd(), log.dir);
 
   console.log(`\nStatus:  ${outcome.status}\nResult:  ${outcome.message}`);

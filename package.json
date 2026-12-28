@@ -7,14 +7,16 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "playwright test",
-    "test:unit": "playwright test --grep @unit",
-    "test:api": "playwright test --grep @api",
-    "test:e2e": "playwright test --grep @e2e",
+    "test": "tsx scripts/test.ts",
+    "test:unit": "tsx scripts/test.ts --grep @unit",
+    "test:api": "tsx scripts/test.ts --grep @api",
+    "test:e2e": "tsx scripts/test.ts --grep @e2e",
     "typecheck": "tsc --noEmit",
     "agent": "tsx agent.ts",
     "debug": "tsx agent.ts --debug",
     "test:framework": "vitest run",
+    "test:sandbox": "vitest run --config vitest.sandbox.config.mts",
+    "sandbox": "tsx scripts/test.ts --sandbox",
     "parity": "tsx scripts/parity.ts"
   },
   "dependencies": {

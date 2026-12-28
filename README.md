@@ -92,6 +92,8 @@ is what the API tests cover.
 | `npm run agent -- "goal"` | Let the agents write a test |
 | `npm run debug -- test_name --runs 5` | Run a test 5 times in a row, find why it fails and propose a fix. Add `--fix` to save it |
 | `npm run typecheck` | Check the types |
+| `npm run sandbox` | Run the tests in a [closed container](sandbox/README.md) that reaches only the shop |
+| `SANDBOX=off npm test` | Run on this machine when `.env` switches the sandbox on. The setting goes before the command, not after it |
 | `npm run test:framework` | Test the agents themselves, without using Claude |
 | `npm run parity` | Check that every old Python test still has a TypeScript version |
 
@@ -199,6 +201,7 @@ The instructions and the model are in
 │   └── orchestrator/   runs them in order: write_flow · debug_flow
 ├── skills/             the instructions the agents follow
 ├── tools/              checks, test runner, Claude Code connection
+├── sandbox/            a closed container for agent-written tests, off by default
 ├── framework_tests/    tests of the agents
 ├── runs/               a folder for every agent run (not in git)
 │
