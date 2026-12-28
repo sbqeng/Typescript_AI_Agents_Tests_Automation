@@ -123,8 +123,10 @@ function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): stri
       }
     } else if (name === 'goto') {
       const call = parentCall(node);
-      if (call?.expression !== node || !leadingText(call.arguments[0])?.startsWith('/')) {
-        refuse(node, "goto() needs a path that starts with '/' in the call itself, e.g. goto(`/${path}`)");
+      // BasePage.goto puts the site in front, so every path stays on it. '//host' and '/\\host' are refused
+      // anyway: they would name another site if a page object ever resolved the path as a URL.
+      if (call?.expression !== node || !/^\/(?![/\\])/.test(leadingText(call.arguments[0]) ?? '')) {
+        refuse(node, "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)");
       }
     }
   };

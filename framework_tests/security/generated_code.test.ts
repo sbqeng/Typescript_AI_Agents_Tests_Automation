@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { Page } from '@playwright/test';
+import { BASE_URL } from '../../src/pages/base_page';
+import { LoginPage } from '../../src/pages/login_page';
 import { checkConventions, FORBIDDEN_GLOBALS, FORBIDDEN_MEMBERS } from '../../tools/checks';
 
 /**
@@ -87,6 +90,14 @@ describe('G22: running code', () => {
 });
 
 describe('G23: reaching other sites', () => {
+  // goto(`/${path}`) is allowed, so the page object must keep any path on the site.
+  it.each(['/x', '//example.com/', '/\\example.com', '/@example.com'])('BasePage.goto keeps %s on the site', async (urlPath) => {
+    let opened = '';
+    const page = { goto: async (url: string) => void (opened = url) } as unknown as Page;
+    await new LoginPage(page).goto(urlPath);
+    expect(new URL(opened).origin).toBe(BASE_URL);
+  });
+
   it.each([
     ['page.goto', "await loginPage.page.goto('https://example.com');"],
     ['page.request', "await loginPage.page.request.post('https://example.com');"],
@@ -100,6 +111,9 @@ describe('G23: reaching other sites', () => {
     ['page found among the values', "await (Object.values(loginPage) as any).at(0).goto('https://example.com');"],
     ['a private member', '(loginPage.errorMessage as any)._frame;'],
     ['a host that starts with the site', "await loginPage.goto('.example.com/');"],
+    ['a path that names a host', "await loginPage.goto('//example.com/');"],
+    ['a path that names a host, in a template', 'await loginPage.goto(`//${path}`);'],
+    ['a path that names a host, with a backslash', "await loginPage.goto('/\\\\example.com');"],
     ['a path only known at run time', 'await loginPage.goto(path);'],
     ['goto under another name', 'const g = loginPage.goto;'],
     ['the API context', "await backtraceApiContext.get('https://example.com');"],
