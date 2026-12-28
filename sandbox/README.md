@@ -15,6 +15,15 @@ For one command only:
 SANDBOX=docker npm run debug -- test_logout_returns_to_login_page
 ```
 
+The setting goes **before** the command:
+
+```bash
+SANDBOX=off npm test     # right
+npm test SANDBOX=off     # wrong: Playwright would look for a test file with that name
+```
+
+The wrong form breaks nothing. It stops and prints the right one.
+
 ## Set it up once
 
 You need Docker with Compose, usable without `sudo`. The image is a 1 GB download and takes 3.7 GB on
