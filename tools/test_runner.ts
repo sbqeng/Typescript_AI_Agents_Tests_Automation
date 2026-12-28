@@ -81,3 +81,9 @@ export const ENVIRONMENT_ERROR = /net::ERR_|ENOTFOUND|ECONNREFUSED|ECONNRESET|EA
 /** True when every failure is a network/browser problem, which no change to the test can fix. */
 export const isEnvironmentFailure = (run: TestRun): boolean =>
   run.failures.length > 0 && run.failures.every((f) => ENVIRONMENT_ERROR.test(f.error));
+
+/** What to tell a person: with the error itself, because a wrong address looks like a network failure. */
+export function environmentMessage(run: TestRun): string {
+  const line = run.failures[0].error.split('\n').find((l) => ENVIRONMENT_ERROR.test(l)) ?? '';
+  return `the network or the browser failed, not the test: ${line.trim()}`;
+}

@@ -38,6 +38,9 @@ export const TestPlanSchema = z.object({
   missingApi: z
     .array(z.string())
     .describe('Page-object members the goal needs that are NOT in the library index. Empty when nothing is missing.'),
+  notAllowed: z
+    .string()
+    .describe('Why no test may do what the goal asks, e.g. "it opens another site". Empty when the goal is allowed.'),
 });
 
 export type TestPlan = z.infer<typeof TestPlanSchema>;
@@ -95,6 +98,8 @@ async function askForPlan({ root, model, goal, problems }: PlannerInput): Promis
       'positive, negative and edge cases. Name exact fixtures and page-object members from the library index.',
       'If existing tests cover the same screen and behaviour, extend that file and describe block: list only the',
       'tests and cases to add. You can read files under src/ and tests/, but the index below is usually enough.',
+      'A test may only use the site under test and the APIs in src/api/. If the goal needs another site, a command, or',
+      'files on this machine, say why in notAllowed and plan no tests. Do not list a page-object method for it.',
       '',
       preloadSkills(root, 'test-design-standard', 'page-objects'),
       '',
@@ -122,6 +127,7 @@ export function exampleFor(root: string, plan: TestPlan): string | undefined {
 export const FixPlanSchema = z.object({
   approved: z.boolean().describe('True only when the fix makes the test verify its own rule correctly'),
   reason: z.string().describe('One sentence: why the fix is right, or what is wrong with it'),
+  asProposed: z.boolean().describe('True when approved and the proposed diff needs no change at all. It is then used as it is.'),
   steps: z.array(z.string()).describe('The exact changes to make, in order. Empty when not approved.'),
 });
 
@@ -151,8 +157,8 @@ export async function runFixPlanner(input: FixPlannerInput): Promise<{ plan?: Fi
         'You are the Planner agent in a test automation framework. The Debugger proposes a fix for an existing test.',
         "Judge it against the test's rule: its name and its doc(...) text. Reject a fix that hides the failure instead",
         'of solving it: an expected value changed only to match what the app does, a loosened assertion, a dropped step,',
-        'or a retry around a flaky action. If you approve, list the smallest exact changes. You can read files under',
-        'src/ and tests/ to verify the cause.',
+        'or a retry around a flaky action. If you approve, list the smallest exact changes, and set asProposed when the',
+        'proposed diff already makes exactly those. You can read files under src/ and tests/ to verify the cause.',
         '',
         preloadSkills(root, 'test-design-standard', 'page-objects'),
       ].join('\n'),

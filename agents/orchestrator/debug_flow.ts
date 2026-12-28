@@ -6,7 +6,7 @@ import { LIMITS } from '../../config';
 import { checkConventions, checkNotWeakened, checkOnlyChanges, checkTypes, expectationChanges, outlineTests, type Tier } from '../../tools/checks';
 import { lineDiff } from '../../tools/diff';
 import { listTestFiles } from '../../tools/source_index';
-import { isEnvironmentFailure, runPlaywright, type TestFailure, type TestRun } from '../../tools/test_runner';
+import { environmentMessage, isEnvironmentFailure, runPlaywright, type TestFailure, type TestRun } from '../../tools/test_runner';
 import { runDebugger } from '../debugger';
 import { runFixExecutor } from '../executor';
 import type { OrchestratorInput } from './write_flow';
@@ -89,8 +89,8 @@ const distinct = (failures: TestFailure[]): TestFailure[] => [
 ];
 
 /**
- * Orchestrator for `npm run debug`: run the test N times → debugger → planner → executor → checks
- * → run N times. Its role and rules are at the top of decide.ts.
+ * Orchestrator for `npm run debug`: run the test N times → debugger → planner → checks → run
+ * N times. The executor writes the change only when the debugger's file can't be used as it is. Its role and rules are at the top of decide.ts.
  *
  * Candidate fixes run in a temporary file next to the test, so the real file is only written at
  * the end, with `save`.
@@ -126,7 +126,7 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
   };
   /** A failure that is not the test's own: the browser, the network, or a file that did not load. */
   const outsideProblem = (result: TestRun): string | undefined => {
-    if (isEnvironmentFailure(result)) return 'the network or the browser failed, not the test';
+    if (isEnvironmentFailure(result)) return environmentMessage(result);
     const other = result.failures.find((f) => !f.title.includes(name));
     return other && `${other.title}: ${other.error.split('\n')[0]}`;
   };
@@ -204,27 +204,35 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
       }
       log.step('planner', `approved: ${review.plan.reason}`);
 
-      // 4. Executor: writes the change, until the checks pass
+      // 4. The debugger's own file, when the planner approved it unchanged and it passes the checks.
+      //    Otherwise the executor writes the change, until the checks pass.
+      const check = (code: string): string[] => {
+        const found = [
+          ...(code.trim() === original.trim() ? ['the file is unchanged'] : []),
+          ...checkConventions(code, tier),
+          ...checkNotWeakened(original, code),
+          ...checkOnlyChanges(original, code, name),
+          ...checkTypes(root, file, code),
+        ];
+        log.step('checks', found.length ? `${found.length} problem(s), first: ${found[0]}` : 'rules, types and "only this test changed" OK');
+        return found;
+      };
       let fixed: string | undefined;
       let previous: { code: string; problems: string[] } | undefined;
+      if (review.plan.asProposed) {
+        const found = check(triage.code);
+        if (found.length === 0) fixed = triage.code;
+        else previous = { code: triage.code, problems: found };
+      }
       for (let attempt = 1; attempt <= LIMITS.fixWriteAttempts && !fixed; attempt += 1) {
         log.step('executor', `writing the fix (attempt ${attempt}/${LIMITS.fixWriteAttempts})`);
         const written = await runFixExecutor({ root, model: models.executor, file, code: original, plan: review.plan, previous });
         count(written.usage);
         log.save(`executor-${round}-${attempt}.md`, written.answer);
         const { code } = written;
-        const found = code
-          ? [
-              ...(code.trim() === original.trim() ? ['the file is unchanged'] : []),
-              ...checkConventions(code, tier),
-              ...checkNotWeakened(original, code),
-              ...checkOnlyChanges(original, code, name),
-              ...checkTypes(root, file, code),
-            ]
-          : ['the answer has no complete ```ts code block'];
+        const found = code ? check(code) : ['the answer has no complete ```ts code block'];
         if (found.length === 0) fixed = code;
         else previous = { code: code ?? '', problems: found };
-        log.step('checks', found.length ? `${found.length} problem(s), first: ${found[0]}` : 'rules, types and "only this test changed" OK');
       }
       if (!fixed) {
         problems = [`the fix did not pass the checks: ${previous?.problems.slice(0, 5).join('; ')}`];

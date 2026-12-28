@@ -172,8 +172,9 @@ Ctrl+C stops the run at any moment, and the test file is put back as it was.
 |:---|:---|:---|
 | ✅ `passed` | The test passes and is in `tests/` | Review it (step 5) |
 | ⛔ `blocked` | A page object lacks something, and it really doesn't exist | Add it to `src/pages/`, run again |
+| 🚫 `not_allowed` | No test may do this, e.g. open another site. The reason is shown | Change the goal |
 | 🐞 `app_bug` | The debugger blamed the site, and the verifier confirmed it | Check the site yourself |
-| 🌐 `environment` | An error shows a network or browser problem | Fix it, run again |
+| 🌐 `environment` | A network or browser problem. The error is shown | Check the address in it first, then the network |
 | 📝 `invalid_plan` | No usable plan in 2 attempts | Reword the goal |
 | 📝 `rejected` | No file passed the checks in 3 attempts | Read `executor-N-problems.txt` |
 | ❌ `failed` | Still failing after 3 debug rounds | Read `debugger-N.md` and `verifier-N.json` |
@@ -224,7 +225,8 @@ flowchart TD
     V -->|not confirmed| D
     D -->|a fix| P["🧠 Planner reviews the fix"]
     P -->|rejected| D
-    P -->|approved| E["✍️ Executor writes it"]
+    P -->|approved as it is| C
+    P -->|approved with other steps| E["✍️ Executor writes it"]
     E --> C{"🔍 Checks: only this test changed?"}
     C -->|problems| E
     C -->|OK| R2{"▶️ Run the fix N times"}
@@ -273,6 +275,7 @@ stateDiagram-v2
     [*] --> Planning
     Planning --> Planning: plan invalid, or "missing" member exists (2 tries)
     Planning --> blocked: a member is really missing
+    Planning --> not_allowed: no test may do this
     Planning --> invalid_plan: no valid plan
     Planning --> Writing
     Writing --> Writing: checks fail (3 tries)
@@ -309,6 +312,7 @@ These are written at the top of [decide.ts](decide.ts):
 | Claim | By | Code check (free) | Then | Refused when |
 |:---|:---|:---|:---|:---|
 | "The page objects lack X" | Planner | Does X exist in `src/`? | – | X exists |
+| "No test may do this" | Planner | Does the goal name another site, a command or a file? | – | It names none |
 | "The network or browser failed" | Debugger | Does an error show it? | – | No error shows it |
 | "The site is wrong" | Debugger | Is every error a code error in the test? | Verifier | It's a code error, or the verifier disagrees |
 | "The cause is in `src/`" | Debugger | – | Verifier | The verifier finds nothing wrong in `src/` |
@@ -342,8 +346,9 @@ sequenceDiagram
 
 ## 6. Calls and cost
 
-A **call** is one agent answering once: one `claude -p` process. Past runs used about 15k to 30k
-input tokens, 1k to 7k output tokens and 10 to 30 seconds per call. On a subscription, calls cost
+A **call** is one agent answering once: one `claude -p` process. Past runs used about 11k to 70k
+input tokens and 1k to 7k output tokens per call. Reading files over many turns is what makes a call
+expensive, so `agentSteps` limits the turns. On a subscription, calls cost
 usage limits, not money. Playwright runs cost no calls.
 
 ### Most calls per command
@@ -354,7 +359,8 @@ usage limits, not money. Playwright runs cost no calls.
 | `npm run debug` | 3 | 6 | 3 | 3 | **12** | 12 |
 
 `npm run debug` doesn't go above 12 because a round goes one of two ways. A fix round costs up
-to 4 calls (debugger, planner, executor twice). A verdict round costs 2 (debugger, verifier). The
+to 4 calls (debugger, planner, executor twice), and usually 2: the executor is asked only when the
+debugger's file can't be used as it is. A verdict round costs 2 (debugger, verifier). The
 worst case is still 3 fix rounds.
 
 ### Typical runs
@@ -362,10 +368,10 @@ worst case is still 3 fix rounds.
 | What happens | `agent` calls | `debug` calls |
 |:---|---:|---:|
 | Passes first time, or healthy | 2 | 0 |
-| A fix that keeps expected values | 3 | 3 |
-| A fix that changes an expected value | 4 | 3 |
+| A fix that keeps expected values | 3 | 2 |
+| A fix that changes an expected value | 4 | 2 |
 | A site bug, confirmed | 4 | 2 |
-| A "site bug" the verifier refuses, then a working fix | 5 to 6 | 5 |
+| A "site bug" the verifier refuses, then a working fix | 5 to 6 | 4 |
 
 The verifier adds a call only where the old flow stopped with a verdict or kept a changed
 expected value. Those are the results you would otherwise check by hand, or rerun at full cost
@@ -546,7 +552,7 @@ quadrantChart
 
 | Id | Gap | Why it matters | Suggested fix |
 |:---|:---|:---|:---|
-| **G14** | `npm run agent` hasn't had a **real run** since the orchestrator moved, and the verifier has **never** run for real | Everything above is tested only with scripted answers | D1 and D2 in [next-steps.md](../../docs/next-steps.md) |
+| **G14** | Retries, and the verifier **refusing** a false claim, have never happened in a real run | Nine real cases ran on 2026-12-27 and all ended as expected, in one round each. The rest is tested only with scripted answers | Real runs with a harder failure, and one with a misleading cause |
 | **G13** | `npm run debug -- --local` has never run | The local 2B model already failed at planning | D5 in [next-steps.md](../../docs/next-steps.md): make it work, or document that it doesn't |
 
 ### Suggested order

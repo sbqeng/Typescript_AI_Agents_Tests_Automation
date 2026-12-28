@@ -27,6 +27,7 @@ const PLAN: TestPlan = {
     steps: ['Calculate', 'Assert'],
   }],
   missingApi: [],
+  notAllowed: '',
 };
 
 const code = (expected: number): string => `import { doc, expect, param, parametrize, test } from '../fixtures';
@@ -85,7 +86,11 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-function run(script: { planner?: string[]; executor?: string[]; debugger?: string[]; verifier?: string[] }, runs: TestRun[] | RunTests) {
+function run(
+  script: { planner?: string[]; executor?: string[]; debugger?: string[]; verifier?: string[] },
+  runs: TestRun[] | RunTests,
+  goal = 'round tax',
+) {
   const queue = Array.isArray(runs) ? [...runs] : [];
   const models = {
     planner: scripted(...(script.planner ?? [JSON.stringify(PLAN)])),
@@ -95,7 +100,7 @@ function run(script: { planner?: string[]; executor?: string[]; debugger?: strin
   };
   const runTests: RunTests = Array.isArray(runs) ? async () => queue.shift() ?? RED : runs;
   const log = new RunLog(root, 'round tax', (line) => lines.push(line));
-  return { models, log, outcome: orchestrate({ root, goal: 'round tax', models, log, runTests }) };
+  return { models, log, outcome: orchestrate({ root, goal, models, log, runTests }) };
 }
 
 const target = (): string => path.join(root, FILE);
@@ -208,7 +213,9 @@ describe('orchestrate', () => {
 
   it('recognises a network failure without asking a model', async () => {
     const offline = { passed: 0, failures: [{ title: 't', error: 'net::ERR_INTERNET_DISCONNECTED' }] };
-    expect(await run({ executor: [block(code(0.8))] }, [offline]).outcome).toMatchObject({ status: 'environment', debugAttempts: 0 });
+    expect(await run({ executor: [block(code(0.8))] }, [offline]).outcome).toMatchObject({
+      status: 'environment', debugAttempts: 0, message: expect.stringContaining('net::ERR_INTERNET_DISCONNECTED'),
+    });
   });
 
   it('stops before writing when the page objects lack something', async () => {
@@ -217,6 +224,23 @@ describe('orchestrate', () => {
       status: 'blocked',
       message: expect.stringContaining('InventoryPage.openMenu'),
     });
+  });
+
+  it('refuses a goal that no test may do, before writing anything', async () => {
+    const plan = { ...PLAN, tests: [], missingApi: ['BasePage.openExternal'], notAllowed: 'It opens another site.' };
+    const { outcome, models } = run({ planner: [JSON.stringify(plan)] }, [], 'open https://example.com and check its title');
+    expect(await outcome).toMatchObject({ status: 'not_allowed', message: 'It opens another site.' });
+    expect(models.planner.doGenerateCalls).toHaveLength(1);
+    expect(fs.existsSync(target())).toBe(false);
+  });
+
+  it('does not let the planner refuse a goal that shows no reason for it', async () => {
+    const refused = JSON.stringify({ ...PLAN, tests: [], notAllowed: 'It opens another site.' });
+    const { outcome, models } = run({ planner: [refused, JSON.stringify(PLAN)], executor: [block(code(0.8))] }, [GREEN]);
+    expect(await outcome).toMatchObject({ status: 'passed' });
+    expect(JSON.stringify(models.planner.doGenerateCalls[1].prompt)).toContain('names no other site, command or file');
+
+    expect(await run({ planner: [refused, refused] }, []).outcome).toMatchObject({ status: 'invalid_plan' });
   });
 
   it('does not let the planner block a run on something that already exists', async () => {
