@@ -1,17 +1,22 @@
 import path from 'node:path';
 import ts from 'typescript';
 import type { TestPlan } from '../agents/planner';
+import { NAME, readParams, type Part } from '../tests/params_file';
+import { paramsName, type TestFiles } from './test_files';
 
 /**
- * Deterministic checks a generated test must pass BEFORE it is written to tests/ or run.
- * Each check returns readable problems, which go back to the agent that wrote the code.
+ * Deterministic checks a generated test must pass BEFORE it is written to tests/ or run. A test is two
+ * files, the steps and the values, and both are checked. Each check returns readable problems, which go back to the agent that wrote the code.
  */
 
 export type Tier = 'unit' | 'api' | 'e2e';
 
 export interface TestOutline {
-  describes: string[];
-  tests: { describe: string; name: string; ids: string[] }[];
+  name: string;
+  /** What the test proves, from the YAML file. */
+  rule: string;
+  /** The cases of a test.each; undefined for a test with one case. */
+  cases?: string[];
 }
 
 const parse = (code: string): ts.SourceFile =>
@@ -38,27 +43,44 @@ function leadingText(node: ts.Node | undefined): string | undefined {
   return undefined;
 }
 
-const caseIds = (node: ts.Node): string[] =>
-  calls(node, 'param').map((c) => leadingText(c.arguments[1])).filter((id) => id !== undefined);
+type Fields = Record<string, unknown>;
+const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function hasAncestor(node: ts.Node, test: (n: ts.Node) => boolean): boolean {
-  for (let n = node.parent; n; n = n.parent) if (test(n)) return true;
-  return false;
+interface DeclaredTest {
+  name: string;
+  each: boolean;
+  call: ts.CallExpression;
 }
 
-export function outlineTests(code: string): TestOutline {
-  const describes = calls(parse(code), 'test.describe');
-  return {
-    describes: describes.map((d) => leadingText(d.arguments[0]) ?? ''),
-    tests: describes.flatMap((d) =>
-      calls(d, 'parametrize').map((p) => ({
-        describe: leadingText(d.arguments[0]) ?? '',
-        name: leadingText(p.arguments[0]) ?? '',
-        ids: p.arguments[1] ? caseIds(p.arguments[1]) : [],
-      })),
-    ),
-  };
+/** The tests at the top of a file: test('name', ...) and test.each('name', ...). */
+function declaredTests(source: ts.SourceFile): DeclaredTest[] {
+  return source.statements.flatMap((statement) => {
+    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return [];
+    const call = statement.expression;
+    const callee = call.expression.getText();
+    const [name] = call.arguments;
+    if (callee !== 'test' && callee !== 'test.each') return [];
+    return [{ name: name && ts.isStringLiteralLike(name) ? name.text : '', each: callee === 'test.each', call }];
+  });
 }
+
+/** A test's cases, each with its values. A test with one case has a single, unnamed one. */
+function casesOf(each: boolean, part: Part | undefined): Map<string, Fields> {
+  const values = isFields(part?.values) ? part.values : {};
+  if (!each) return new Map([['', values]]);
+  return new Map(Object.entries(values).map(([id, one]) => [id, isFields(one) ? one : {}]));
+}
+
+export function outlineTests({ code, params }: TestFiles): TestOutline[] {
+  const { parts } = readParams(params);
+  return declaredTests(parse(code)).map(({ name, each }) => {
+    const part = parts.find((p) => p.name === name);
+    return { name, rule: part?.rule ?? '', ...(each && { cases: [...casesOf(each, part).keys()] }) };
+  });
+}
+
+/** The titles that Playwright reports: 'name', or 'name: case' for each case of a test.each. */
+export const titlesOf = ({ name, cases }: { name: string; cases?: string[] }): string[] => cases?.map((id) => `${name}: ${id}`) ?? [name];
 
 // Generated code runs on your machine, and text from a web page can end up in the prompt that wrote
 // it. These lists are what a test never needs. They are exported so that framework_tests/ tests
@@ -140,8 +162,17 @@ function isMemberName(node: ts.Identifier): boolean {
     && parent.name === node;
 }
 
+/** `const test = testsFrom('e2e/login.yaml')`, with the YAML file that belongs to this test file. */
+function isTestsFrom(node: ts.Node, file: string): boolean {
+  if (!ts.isVariableDeclaration(node) || node.name.getText() !== 'test' || !ts.isVariableStatement(node.parent.parent)) return false;
+  if (!ts.isSourceFile(node.parent.parent.parent) || !(node.parent.flags & ts.NodeFlags.Const)) return false;
+  const call = node.initializer;
+  return !!call && ts.isCallExpression(call) && call.expression.getText() === 'testsFrom' && call.arguments.length === 1
+    && ts.isStringLiteral(call.arguments[0]) && call.arguments[0].text === paramsName(file);
+}
+
 /** Code that could run commands, reach other sites or touch files. Aliases are refused too, so it can't be hidden. */
-function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): string[] {
+function checkSafety(source: ts.SourceFile, file: string, at: (node: ts.Node) => string): string[] {
   const problems: string[] = [];
   const refuse = (node: ts.Node, problem: string): void => void problems.push(`${at(node)}: ${problem}`);
   const parentCall = (node: ts.Node): ts.CallExpression | undefined => (ts.isCallExpression(node.parent) ? node.parent : undefined);
@@ -180,10 +211,10 @@ function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): stri
   walk(source, (node) => {
     if (ts.isImportEqualsDeclaration(node)) refuse(node, "'import x = ...' is not allowed");
     if (ts.isExportDeclaration(node)) refuse(node, 'a test file exports nothing');
-    if (ts.isImportDeclaration(node) && (node.moduleSpecifier as ts.StringLiteral).text === '../fixtures') {
+    if (ts.isImportDeclaration(node) && (node.moduleSpecifier as ts.StringLiteral).text === '../cases') {
       const names = node.importClause?.namedBindings;
       if (!names || !ts.isNamedImports(names) || node.importClause?.name || names.elements.some((e) => e.propertyName)) {
-        refuse(node, "import from '../fixtures' by name, without 'as' or '*'");
+        refuse(node, "import from '../cases' by name, without 'as' or '*'");
       }
     }
     if (ts.isIdentifier(node)) {
@@ -197,13 +228,22 @@ function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): stri
       const declares = (ts.isVariableDeclaration(parent) || ts.isParameter(parent) || ts.isFunctionLike(parent) || ts.isClassLike(parent)
         || ts.isBindingElement(parent)) && parent.name === node && !isMemberName(node);
       const renames = ts.isImportSpecifier(parent) && parent.propertyName !== undefined && parent.name === node;
-      if ((declares || renames) && ['expect', 'test'].includes(node.text)) refuse(node, `do not declare your own '${node.text}'`);
-      // Under another name, test.use() could set the command that starts the browser.
+      if ((declares || renames) && ['expect', 'test', 'testsFrom'].includes(node.text) && !isTestsFrom(node.parent, file)) {
+        refuse(node, `do not declare your own '${node.text}'`);
+      }
       const isName = (ts.isPropertyAccessExpression(node.parent) || ts.isPropertyAssignment(node.parent)) && node.parent.name === node;
-      if (node.text === 'test' && !isName && !ts.isImportSpecifier(node.parent)) {
+      // Another file name could make testsFrom() read a file outside tests/params/.
+      if (node.text === 'testsFrom' && !isName && !ts.isImportSpecifier(node.parent) && !isTestsFrom(node.parent.parent, file)) {
+        refuse(node, `testsFrom may only be used once, as const test = testsFrom('${paramsName(file)}');`);
+      }
+      // Under another name, or deeper in the file, a test would escape the checks below.
+      if (node.text === 'test' && !isName && !ts.isImportSpecifier(node.parent) && !isTestsFrom(node.parent, file)) {
         const member = ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node ? node.parent : undefined;
-        const called = ts.isCallExpression(node.parent) || (member && parentCall(member)?.expression === member);
-        if (!called) refuse(node, "'test' may only be used as test.describe(...) and test.step(...)");
+        const callee = member ?? node;
+        const call = parentCall(callee);
+        const atTop = call?.expression === callee && ts.isExpressionStatement(call.parent) && ts.isSourceFile(call.parent.parent);
+        if (member && member.name.text !== 'each') refuse(node, `${member.getText()} is not allowed`);
+        else if (!atTop) refuse(node, "'test' may only be used as test('name', ...) and test.each('name', ...), at the top of the file");
       }
     }
     if (ts.isPropertyAccessExpression(node)) checkMember(node, node.name.text);
@@ -233,115 +273,126 @@ function checkSafety(source: ts.SourceFile, at: (node: ts.Node) => string): stri
   return problems;
 }
 
-/** The rules of skills/test-design-standard and skills/page-objects, enforced on the syntax tree. */
-export function checkConventions(code: string, tier: Tier): string[] {
+/** The rules of skills/test-design-standard and skills/page-objects, enforced on both files of a test. */
+export function checkConventions({ code, params }: TestFiles, file: string): string[] {
+  const tier = file.split('/')[1] as Tier;
   const source = parse(code);
   const problems: string[] = [];
   const at = (node: ts.Node): string => `line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
 
   for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement)) continue;
-    const from = (statement.moduleSpecifier as ts.StringLiteral).text;
-    const typeOnly = !!statement.importClause?.isTypeOnly && from === '@playwright/test';
-    if (from !== '../fixtures' && !/^\.\.\/\.\.\/src\/[\w/]+$/.test(from) && !typeOnly) {
-      problems.push(`${at(statement)}: import from '${from}' is not allowed; use '../fixtures' or '../../src/...'`);
+    if (ts.isImportDeclaration(statement)) {
+      const from = (statement.moduleSpecifier as ts.StringLiteral).text;
+      if (from !== '../cases' && !/^\.\.\/\.\.\/src\/[\w/]+$/.test(from)) {
+        problems.push(`${at(statement)}: import from '${from}' is not allowed; use '../cases' or '../../src/...'`);
+      }
+      continue;
     }
+    if (ts.isVariableStatement(statement) && statement.declarationList.declarations.every((d) => isTestsFrom(d, file))) continue;
+    if (declaredTests(source).some(({ call }) => call.parent === statement)) continue;
+    problems.push(`${at(statement)}: a test file has only imports, const test = testsFrom('${paramsName(file)}'), and tests; put helpers in src/ and values in the YAML file`);
+  }
+  if (!source.statements.some((s) => ts.isVariableStatement(s) && isTestsFrom(s.declarationList.declarations[0], file))) {
+    problems.push(`the file needs: const test = testsFrom('${paramsName(file)}');`);
   }
 
-  problems.push(...checkSafety(source, at));
+  problems.push(...checkSafety(source, file, at));
 
   walk(source, (node) => {
     if (ts.isNewExpression(node) && tier !== 'unit' && /Page$/.test(node.expression.getText())) {
       problems.push(`${at(node)}: do not construct ${node.expression.getText()}; get it from a fixture or a navigation method`);
     }
+    if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) problems.push(`${at(node)}: no interfaces or types in a test file`);
+    if (ts.isIfStatement(node) || ts.isSwitchStatement(node)) {
+      problems.push(`${at(node)}: no if/switch in a test; move the logic to a page-object method, or write two tests`);
+    }
+    if (ts.isIterationStatement(node, false)) problems.push(`${at(node)}: no loops in a test file; list the cases in the YAML file and use test.each`);
     if (!ts.isCallExpression(node)) return;
     const callee = node.expression;
     if (callee.kind === ts.SyntaxKind.ImportKeyword) problems.push(`${at(node)}: dynamic import is not allowed`);
-    if (ts.isIdentifier(callee) && callee.text === 'test') {
-      problems.push(`${at(node)}: declare tests with parametrize(...), not test(...)`);
-    }
     if (!ts.isPropertyAccessExpression(callee)) return;
     const method = callee.name.text;
-    if (callee.getText().startsWith('test.') && !['test.describe', 'test.step'].includes(callee.getText())) {
-      problems.push(`${at(node)}: ${callee.getText()} is not allowed`);
-    }
+    if (method === 'forEach') problems.push(`${at(node)}: no loops in a test file; list the cases in the YAML file and use test.each`);
     if (SELECTOR_METHODS.test(method) && tier !== 'unit') {
       problems.push(`${at(node)}: raw selector ${method}(); use a page-object getter or method`);
     }
   });
 
-  const describes = calls(source, 'test.describe');
-  if (describes.length === 0) problems.push('the file has no test.describe block');
-  for (const describe of describes) {
-    const name = leadingText(describe.arguments[0]) ?? '';
-    if (!/^Test[A-Z]\w*$/.test(name)) problems.push(`${at(describe)}: describe name '${name}' must look like 'TestSomething'`);
-    if (!new RegExp(`\\btag:\\s*['"]@${tier}['"]`).test(describe.arguments[1]?.getText() ?? '')) {
-      problems.push(`${at(describe)}: ${name} must have { tag: '@${tier}' }`);
-    }
-    const comments = ts.getLeadingCommentRanges(code, describe.getFullStart()) ?? [];
-    if (!comments.some((c) => code.slice(c.pos, c.end).startsWith('/**'))) {
-      problems.push(`${at(describe)}: ${name} needs a /** ... */ comment above it saying what is under test`);
-    }
-    if (calls(describe, 'parametrize').length === 0) problems.push(`${at(describe)}: ${name} has no parametrize(...) test`);
-  }
-
+  const read = readParams(params);
+  const yaml = `tests/params/${paramsName(file)}`;
+  problems.push(...read.problems.map((p) => `${yaml}: ${p}`));
+  const tests = declaredTests(source);
+  if (tests.length === 0) problems.push('the file has no tests');
   const seen = new Set<string>();
-  for (const call of calls(source, 'parametrize')) {
-    const [nameNode, cases, details, body] = call.arguments;
-    const name = leadingText(nameNode) ?? '';
-    const where = `${at(call)}: ${name || 'parametrize'}`;
-    if (!/^test_[a-z0-9_]+$/.test(name)) problems.push(`${where}: the name must look like 'test_some_rule'`);
+  for (const { name, each, call } of tests) {
+    const where = `${at(call)}: ${name || 'test'}`;
+    if (!NAME.test(name)) problems.push(`${where}: the name must be plain words in quotes, without ':', e.g. 'invalid login'`);
     if (seen.has(name)) problems.push(`${where}: duplicate test name`);
     seen.add(name);
-    if (!hasAncestor(call, (n) => ts.isCallExpression(n) && n.expression.getText() === 'test.describe')) {
-      problems.push(`${where}: must be inside a test.describe block`);
-    }
-    if (hasAncestor(call, (n) => ts.isIterationStatement(n, false))) {
-      problems.push(`${where}: do not loop around tests; list the cases with param(...) or product(...)`);
-    }
-    if (!details || calls(details, 'doc').length === 0) problems.push(`${where}: needs { annotation: doc('...') }`);
-    if (cases && ts.isArrayLiteralExpression(cases)) {
-      const ids = caseIds(cases);
-      if (cases.elements.length === 0) problems.push(`${where}: has no cases`);
-      for (const id of new Set(ids.filter((v, i) => ids.indexOf(v) !== i))) problems.push(`${where}: duplicate case id '${id}'`);
-    }
-    if (!body) {
-      problems.push(`${where}: has no body`);
+    const body = call.arguments[1];
+    // A second parameter would be Playwright's TestInfo, which can attach files and skip the test.
+    const parameter = body && ts.isArrowFunction(body) ? body.parameters.at(0) : undefined;
+    if (!body || !ts.isArrowFunction(body) || call.arguments.length !== 2 || body.parameters.length > 1
+      || (parameter && (parameter.dotDotDotToken || !ts.isObjectBindingPattern(parameter.name) || parameter.name.elements.some((e) => e.dotDotDotToken)))) {
+      problems.push(`${where}: write the test as async ({ fixtures, data }) => { ... }, with no other parameters`);
       continue;
     }
-    // A second parameter would be Playwright's TestInfo, which can attach files and skip the test.
-    const testFunction = ts.isArrowFunction(body) ? body.body : undefined;
-    if (!testFunction || !ts.isArrowFunction(testFunction) || testFunction.parameters.length > 1 || testFunction.parameters.some((q) => q.dotDotDotToken)) {
-      problems.push(`${where}: write the body as (values) => async ({ fixtures }) => { ... }, with no other parameters`);
-    }
-    const steps = calls(body, 'test.step').map((s) => leadingText(s.arguments[0]) ?? '');
-    if (steps.length === 0) problems.push(`${where}: the body has no test.step(...)`);
-    steps.forEach((title, i) => {
-      if (!title.startsWith(`${i + 1}. `)) problems.push(`${where}: step ${i + 1} must start with '${i + 1}. ', found '${title}'`);
-    });
-    walk(body, (n) => {
-      if (ts.isIfStatement(n) || ts.isSwitchStatement(n)) {
-        problems.push(`${at(n)}: ${name}: no if/switch in a test body; move the logic to a page-object method or a helper function above test.describe`);
-      }
-    });
     if (calls(body, 'expect').length === 0) problems.push(`${where}: asserts nothing (no expect)`);
+    if (read.problems.length > 0) continue;
+    const part = read.parts.find((p) => p.name === name);
+    if (!part) problems.push(`${where}: ${yaml} has no '${name}'`);
+    else problems.push(...checkValues(part, each, body, where, at));
+  }
+  for (const { name } of read.parts) if (!seen.has(name)) problems.push(`${yaml}: '${name}' has no test with that name`);
+  return problems;
+}
+
+/** The values of one test fit its code: a rule, named cases, and exactly the fields that the test reads. */
+function checkValues(part: Part, each: boolean, body: ts.ArrowFunction, where: string, at: (node: ts.Node) => string): string[] {
+  const problems: string[] = [];
+  if (!part.rule) problems.push(`${where}: its values need a comment directly above the name: # Rule: what the test proves`);
+
+  const used = new Set<string>();
+  walk(body, (node) => {
+    if (!ts.isIdentifier(node) || node.text !== 'data') return;
+    const { parent } = node;
+    if (ts.isBindingElement(parent) && parent.parent.parent === body.parameters[0] && !parent.propertyName && !parent.initializer) return;
+    if (isMemberName(node) && !ts.isBindingElement(parent)) return;
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === node) used.add(parent.name.text);
+    else problems.push(`${at(node)}: use the values one by one, as data.name`);
+  });
+
+  if (part.values !== null && !isFields(part.values)) return [...problems, `${where}: its values must be written as name: value`];
+  if (each) {
+    const entries = Object.entries(part.values ?? {});
+    if (entries.length === 0) problems.push(`${where}: has no cases`);
+    for (const [id, one] of entries) {
+      if (!NAME.test(id)) problems.push(`${where}: the case name '${id}' must be plain words, without ':'`);
+      if (!isFields(one)) problems.push(`${where}: the case '${id}' needs its values as name: value; for a test with one case use test(...)`);
+    }
+  }
+  for (const [id, fields] of casesOf(each, part)) {
+    const label = id ? `${where}: the case '${id}'` : `${where}: the YAML`;
+    for (const field of used) if (!Object.hasOwn(fields, field)) problems.push(`${label} has no '${field}', which the test reads as data.${field}`);
+    for (const field of Object.keys(fields)) if (!used.has(field)) problems.push(`${label} has '${field}', which the test never uses`);
   }
   return problems;
 }
 
-/** The file implements every test and case the planner asked for. */
-export function checkMatchesPlan(code: string, plan: TestPlan): string[] {
-  const outline = outlineTests(code);
+/** The files implement every test and case the planner asked for. */
+export function checkMatchesPlan(files: TestFiles, plan: TestPlan): string[] {
+  const outline = outlineTests(files);
   const problems: string[] = [];
-  if (!outline.describes.includes(plan.describe)) problems.push(`the planned describe block '${plan.describe}' is missing`);
   for (const planned of plan.tests) {
-    const actual = outline.tests.find((t) => t.describe === plan.describe && t.name === planned.name);
+    const actual = outline.find((t) => t.name === planned.name);
     if (!actual) {
-      problems.push(`the planned test '${planned.name}' is missing from ${plan.describe}`);
+      problems.push(`the planned test '${planned.name}' is missing`);
       continue;
     }
+    // A plan with one case may be written as test(...), which doesn't name it.
+    if (!actual.cases && planned.cases.length === 1) continue;
     for (const c of planned.cases) {
-      if (!actual.ids.includes(c.id)) problems.push(`${planned.name}: the planned case '${c.id}' is missing`);
+      if (!actual.cases?.includes(c.id)) problems.push(`${planned.name}: the planned case '${c.id}' is missing`);
     }
   }
   return problems;
@@ -358,34 +409,45 @@ function assertionProfile(code: string): { expects: number; loose: number } {
   return { expects: calls(source, 'expect').length, loose };
 }
 
-/** A change must not drop tests or cases, or weaken assertions, to get to green. */
-export function checkNotWeakened(before: string, after: string): string[] {
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** A change must not drop tests or cases, rewrite a test's rule, or weaken assertions, to get to green. */
+export function checkNotWeakened(before: TestFiles, after: TestFiles): string[] {
   const problems: string[] = [];
-  const now = outlineTests(after);
-  for (const old of outlineTests(before).tests) {
-    const same = now.tests.find((t) => t.describe === old.describe && t.name === old.name);
-    if (!same) {
-      problems.push(`the existing test ${old.describe} › ${old.name} was removed or renamed`);
+  const now = testParts(after);
+  for (const [name, old] of testParts(before)) {
+    const current = now.get(name);
+    if (!current) {
+      problems.push(`the existing test '${name}' was removed or renamed`);
       continue;
     }
-    for (const id of old.ids) if (!same.ids.includes(id)) problems.push(`${old.name}: the existing case '${id}' was removed`);
+    if (old.part?.rule !== current.part?.rule) problems.push(`${name}: its rule was changed`);
+    const cases = casesOf(current.each, current.part);
+    for (const [id, values] of casesOf(old.each, old.part)) {
+      if (old.each && !cases.has(id)) problems.push(`${name}: the existing case '${id}' was removed`);
+      // A test with one case may become a test.each, when its values stay as one of the cases.
+      if (!old.each && current.each && ![...cases.values()].some((v) => same(v, values))) problems.push(`${name}: its existing values were removed`);
+    }
   }
-  const [a, b] = [assertionProfile(before), assertionProfile(after)];
+  const [a, b] = [assertionProfile(before.code), assertionProfile(after.code)];
   if (b.expects < a.expects) problems.push(`assertions were removed (${a.expects} expect calls before, ${b.expects} now)`);
   // Compare loose matchers only when no assertions were added, so new tests may use them.
   if (b.expects === a.expects && b.loose > a.loose) problems.push('an exact assertion was loosened to a partial one');
   return problems;
 }
 
-const testCalls = (source: ts.SourceFile): Map<string, ts.CallExpression> =>
-  new Map(calls(source, 'parametrize').map((c) => [leadingText(c.arguments[0]) ?? '', c]));
+/** Each test's code together with its part of the YAML file. */
+function testParts({ code, params }: TestFiles): Map<string, DeclaredTest & { part?: Part }> {
+  const { parts } = readParams(params);
+  return new Map(declaredTests(parse(code)).map((t) => [t.name, { ...t, part: parts.find((p) => p.name === t.name) }]));
+}
 
-/** A fix for one test must leave every other test in the file exactly as it was. */
-export function checkOnlyChanges(before: string, after: string, name: string): string[] {
-  const now = testCalls(parse(after));
-  const old = testCalls(parse(before));
+/** A fix for one test must leave every other test, and its values, exactly as they were. */
+export function checkOnlyChanges(before: TestFiles, after: TestFiles, name: string): string[] {
+  const [old, now] = [testParts(before), testParts(after)];
+  const written = (t: (DeclaredTest & { part?: Part }) | undefined): string => `${t?.call.getText()}\n${t?.part?.text}`;
   return [
-    ...[...old].filter(([n, c]) => n !== name && now.get(n)?.getText() !== c.getText()).map(([n]) => `${n} was changed; change only ${name}`),
+    ...[...old].filter(([n, t]) => n !== name && written(now.get(n)) !== written(t)).map(([n]) => `${n} was changed; change only ${name}`),
     ...[...now.keys()].filter((n) => !old.has(n)).map((n) => `${n} was added; change only ${name}`),
   ];
 }
@@ -399,26 +461,30 @@ function assertions(test: ts.CallExpression): string[] {
   });
 }
 
+const show = (value: unknown): string => (value === undefined ? '(none)' : JSON.stringify(value));
+
 /**
- * Assertions and case data of existing tests that differ. Not an error, because fixing a wrong
+ * Assertions and values of existing tests that differ. Not an error, because fixing a wrong
  * expectation is legitimate, but it can also hide a real bug, so it is always shown to a person.
  */
-export function expectationChanges(before: string, after: string): string[] {
-  const now = testCalls(parse(after));
+export function expectationChanges(before: TestFiles, after: TestFiles): string[] {
+  const now = testParts(after);
   const changes: string[] = [];
-  for (const [name, old] of testCalls(parse(before))) {
-    const same = now.get(name);
-    if (!same) continue;
-    const [a, b] = [assertions(old), assertions(same)];
+  for (const [name, old] of testParts(before)) {
+    const current = now.get(name);
+    if (!current) continue;
+    const [a, b] = [assertions(old.call), assertions(current.call)];
     const gone = a.filter((x) => !b.includes(x));
     const added = b.filter((x) => !a.includes(x));
     gone.forEach((x, i) => changes.push(`${name}: ${x}  →  ${added[i] ?? '(removed)'}`));
 
-    const params = (t: ts.CallExpression): Map<string, string> =>
-      new Map(calls(t, 'param').map((c) => [leadingText(c.arguments[1]) ?? '', c.arguments[0]?.getText().replace(/\s+/g, ' ') ?? '']));
-    const values = params(same);
-    for (const [id, value] of params(old)) {
-      if (values.has(id) && values.get(id) !== value) changes.push(`${name}[${id}]: ${value}  →  ${values.get(id)}`);
+    const cases = casesOf(current.each, current.part);
+    for (const [id, values] of casesOf(old.each, old.part)) {
+      const others = cases.get(id);
+      if (!others) continue;
+      for (const field of new Set([...Object.keys(values), ...Object.keys(others)])) {
+        if (!same(values[field], others[field])) changes.push(`${id ? `${name}: ${id}` : name}: ${field}: ${show(values[field])}  →  ${show(others[field])}`);
+      }
     }
   }
   return changes;

@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { LIMITS } from '../config';
 import { readOnlyTools } from '../tools/filesystem';
 import { preloadSkills } from '../tools/skills';
+import { showFiles, type TestFiles } from '../tools/test_files';
 import type { TestFailure } from '../tools/test_runner';
 import { showFailures } from './debugger';
 
@@ -29,7 +30,7 @@ export interface VerifierInput {
   /** What the test is for: the plan of a new test, or the run history of an existing one. */
   context: string;
   file: string;
-  code: string;
+  files: TestFiles;
   failures: TestFailure[];
   /** The proposed change, when the claim is a fix. */
   diff?: string;
@@ -37,15 +38,15 @@ export interface VerifierInput {
 
 /** Verifier: checks a claim by another agent against the evidence, before the orchestrator acts on it. */
 export async function runVerifier(input: VerifierInput): Promise<{ verdict?: Verdict; answer?: string; usage?: LanguageModelUsage }> {
-  const { root, model, claim, context, file, code, failures, diff } = input;
+  const { root, model, claim, context, file, files, failures, diff } = input;
   try {
     const result = await generateText({
       model,
       maxOutputTokens: LIMITS.maxOutputTokens,
       instructions: [
         'You are the Verifier agent in a test automation framework. Another agent made a claim that would end a run',
-        'or change what a test expects. Check it against the evidence: the test, its rule (its name and doc(...)',
-        "text), Playwright's errors and the code under src/. You can read files under src/ and tests/. Confirm only",
+        'or change what a test expects. Check it against the evidence: the test, its rule (its name and the',
+        "# Rule: comment in its YAML file), Playwright's errors and the code under src/. You can read files under src/ and tests/. Confirm only",
         'what the evidence shows; when it is unclear, do not confirm.',
         '- "The site is wrong": confirm only if the test is right and the received value contradicts its rule.',
         '- "The cause is in src/": confirm only if you found the wrong code under src/.',
@@ -59,7 +60,7 @@ export async function runVerifier(input: VerifierInput): Promise<{ verdict?: Ver
       prompt: [
         `The claim: ${claim}`,
         context,
-        `The current ${file}:\n\`\`\`ts\n${code}\`\`\``,
+        `The current files. ${showFiles(file, files)}`,
         `Playwright reported ${failures.length} failure(s):\n${showFailures(failures)}`,
         ...(diff ? [`The proposed diff:\n${diff}`] : []),
       ].join('\n\n'),

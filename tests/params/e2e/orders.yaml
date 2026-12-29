@@ -1,0 +1,23 @@
+# The orders are placed over the API, as if on another device. Every test starts without orders, so the first is number 1001.
+
+# Rule: Edge: a customer without orders is told so.
+no orders yet:
+  message: No orders yet.
+
+# Rule: An unpaid order can be paid here, once.
+an order can be paid:
+  items: [{ product_id: 1, qty: 2 }]
+  before: created
+  after: paid
+  toast: Order 1001 paid.
+
+# Rule: Cancelling says how much is refunded, which is nothing for an unpaid order. The order stays in the list as cancelled.
+an order can be cancelled:
+  not paid: { items: [{ product_id: 1, qty: 2 }], status: created, discountCode: null, toast: Order 1001 cancelled. }
+  paid: { items: [{ product_id: 1, qty: 2 }], status: paid, discountCode: null, toast: 'Order 1001 cancelled, $29.00 refunded.' }
+  paid with discount: { items: [{ product_id: 1, qty: 2 }], status: paid, discountCode: TILE25, toast: 'Order 1001 cancelled, $21.75 refunded.' }
+
+# Rule: Negative: a shipped order offers neither Pay nor Cancel.
+a shipped order cannot be changed:
+  items: [{ product_id: 1, qty: 2 }]
+  status: shipped

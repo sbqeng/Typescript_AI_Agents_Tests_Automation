@@ -1,0 +1,25 @@
+# The quirks that the shop's README describes for its personas. Other accounts don't have them.
+
+# Rule: For this persona, removing from the cart shows an error and the product stays.
+the error persona cannot remove:
+  username: error
+  password: mosaic-pass
+  product: Lapis Hexagon
+  toast: Sorry, that item could not be removed.
+  badge: '1'
+
+# Rule: For this persona, placing an order shows an error and keeps the overview and the cart.
+the error persona cannot order:
+  username: error
+  password: mosaic-pass
+  product: Lapis Hexagon
+  toast: Something went wrong placing your order. Please try again.
+  badge: '1'
+
+# Rule: For this persona, some Add buttons do nothing: Terracotta stays out of the cart, and Lapis goes in.
+the problem persona has a button that does nothing:
+  username: problem
+  password: mosaic-pass
+  staysOut: Terracotta Square
+  goesIn: Lapis Hexagon
+  badge: '1'

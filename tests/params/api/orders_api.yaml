@@ -1,0 +1,112 @@
+# Rule: A new order belongs to its customer, lists its items, and costs the sum of their prices.
+an order adds up its items:
+  one sheet:
+    items: [{ product_id: 1, qty: 1 }]
+    names: [Lapis Hexagon]
+    total: 1450
+  two patterns:
+    items: [{ product_id: 1, qty: 2 }, { product_id: 2, qty: 1 }]
+    names: [Lapis Hexagon, Terracotta Square]
+    total: 3880
+  most sheets:
+    items: [{ product_id: 1, qty: 20 }]
+    names: [Lapis Hexagon]
+    total: 29000
+
+# Rule: A code lowers the total. It works in any case and with spaces around it, and is stored in capitals.
+a discount code is applied:
+  tile25: { items: [{ product_id: 4, qty: 2 }], typed: TILE25, code: TILE25, total: 3735 }
+  mosaic10: { items: [{ product_id: 4, qty: 2 }], typed: MOSAIC10, code: MOSAIC10, total: 4482 }
+  small letters: { items: [{ product_id: 4, qty: 2 }], typed: tile25, code: TILE25, total: 3735 }
+  spaces around: { items: [{ product_id: 4, qty: 2 }], typed: '  Tile25 ', code: TILE25, total: 3735 }
+
+# Rule: Negative: an order without items, or with an unknown pattern, quantity or code, gets 400 and the reason.
+a wrong order is refused:
+  no items: { items: [], discountCode: null, error: an order needs at least one item }
+  unknown product: { items: [{ product_id: 99, qty: 1 }], discountCode: null, error: unknown product 99 }
+  no sheets: { items: [{ product_id: 1, qty: 0 }], discountCode: null, error: qty must be a whole number from 1 to 20 }
+  too many sheets: { items: [{ product_id: 1, qty: 21 }], discountCode: null, error: qty must be a whole number from 1 to 20 }
+  quantity as text: { items: [{ product_id: 1, qty: '2' }], discountCode: null, error: qty must be a whole number from 1 to 20 }
+  unknown code: { items: [{ product_id: 1, qty: 1 }], discountCode: FREESTUFF, error: unknown discount code FREESTUFF }
+
+# Rule: The delivery details sent with an order are stored on it.
+delivery details are kept:
+  items: [{ product_id: 1, qty: 1 }]
+  shipTo: { first_name: Anna, last_name: Tiler, postal_code: '10115' }
+
+# Rule: Negative: a field with only spaces counts as missing, and the answer names it.
+delivery details must be complete:
+  first name:
+    items: [{ product_id: 1, qty: 1 }]
+    shipTo: { first_name: '  ', last_name: Tiler, postal_code: '10115' }
+    error: First name is required
+  last name:
+    items: [{ product_id: 1, qty: 1 }]
+    shipTo: { first_name: Anna, last_name: '  ', postal_code: '10115' }
+    error: Last name is required
+  postal code:
+    items: [{ product_id: 1, qty: 1 }]
+    shipTo: { first_name: Anna, last_name: Tiler, postal_code: '  ' }
+    error: Postal code is required
+
+# Rule: Paying marks the order paid and makes one charge for its total.
+paying charges the total once:
+  one sheet: { items: [{ product_id: 1, qty: 1 }], total: 1450 }
+  two sheets: { items: [{ product_id: 1, qty: 2 }], total: 2900 }
+
+# Rule: Negative: a second payment gets 409 and charges nothing more.
+a paid order cannot be paid again:
+  items: [{ product_id: 1, qty: 1 }]
+  error: order 1001 is paid
+  charges: 1
+
+# Rule: An order that is paid can be shipped.
+a paid order ships:
+  items: [{ product_id: 1, qty: 1 }]
+  status: shipped
+
+# Rule: Negative: an order in any other status gets 409 and the reason.
+only paid orders ship:
+  not paid: { items: [{ product_id: 1, qty: 1 }], status: created, error: only paid orders ship; order 1001 is created }
+  already shipped: { items: [{ product_id: 1, qty: 1 }], status: shipped, error: only paid orders ship; order 1001 is shipped }
+  cancelled: { items: [{ product_id: 1, qty: 1 }], status: cancelled, error: only paid orders ship; order 1001 is cancelled }
+
+# Rule: A cancelled order refunds all that was paid for it, which is nothing when it was not paid.
+cancelling refunds what was paid:
+  not paid: { items: [{ product_id: 1, qty: 2 }], status: created, discountCode: null, refunded: 0 }
+  paid: { items: [{ product_id: 1, qty: 2 }], status: paid, discountCode: null, refunded: 2900 }
+  paid with mosaic10: { items: [{ product_id: 1, qty: 2 }], status: paid, discountCode: MOSAIC10, refunded: 2610 }
+  paid with tile25: { items: [{ product_id: 1, qty: 2 }], status: paid, discountCode: TILE25, refunded: 2175 }
+
+# Rule: Negative: a shipped or cancelled order gets 409 and keeps its status.
+some orders cannot be cancelled:
+  shipped: { items: [{ product_id: 1, qty: 1 }], status: shipped, error: shipped orders cannot be cancelled }
+  already cancelled: { items: [{ product_id: 1, qty: 1 }], status: cancelled, error: order 1001 is already cancelled }
+
+# Rule: An order stays in the list, with its status, whatever happens to it.
+my orders list every status:
+  created: { items: [{ product_id: 1, qty: 1 }], status: created }
+  paid: { items: [{ product_id: 1, qty: 1 }], status: paid }
+  shipped: { items: [{ product_id: 1, qty: 1 }], status: shipped }
+  cancelled: { items: [{ product_id: 1, qty: 1 }], status: cancelled }
+
+# Rule: A customer's list leaves out the orders of other customers.
+each customer lists only their own orders:
+  annaItems: [{ product_id: 1, qty: 1 }]
+  bobItems: [{ product_id: 6, qty: 1 }]
+
+# Rule: Negative: whatever bob tries with anna's order, he gets 404, as if it didn't exist.
+orders of others look missing:
+  read: { items: [{ product_id: 1, qty: 1 }], action: read, error: order 1001 not found }
+  pay: { items: [{ product_id: 1, qty: 1 }], action: pay, error: order 1001 not found }
+  ship: { items: [{ product_id: 1, qty: 1 }], action: ship, error: order 1001 not found }
+  cancel: { items: [{ product_id: 1, qty: 1 }], action: cancel, error: order 1001 not found }
+  charges: { items: [{ product_id: 1, qty: 1 }], action: list charges of, error: order 1001 not found }
+
+# Rule: Negative: an order number that the shop never gave out gets 404.
+an unknown order is not found:
+  read: { id: 424242, action: read, error: order 424242 not found }
+  pay: { id: 424242, action: pay, error: order 424242 not found }
+  ship: { id: 424242, action: ship, error: order 424242 not found }
+  cancel: { id: 424242, action: cancel, error: order 424242 not found }
+  charges: { id: 424242, action: list charges of, error: order 424242 not found }

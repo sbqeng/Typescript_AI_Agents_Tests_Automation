@@ -2,8 +2,8 @@ import { generateText, isStepCount, type LanguageModel } from 'ai';
 import { LIMITS } from '../config';
 import { readOnlyTools } from '../tools/filesystem';
 import { preloadSkills } from '../tools/skills';
+import { completeFiles, extractFiles, showFiles, type TestFiles } from '../tools/test_files';
 import type { TestFailure } from '../tools/test_runner';
-import { extractCode } from './executor';
 
 export const CATEGORIES = ['TEST_DEFECT', 'APP_BUG', 'ENVIRONMENT'] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -12,12 +12,12 @@ export interface Triage {
   category: Category;
   rootCause: string;
   change: string;
-  /** The corrected file; only for TEST_DEFECT. */
-  code?: string;
+  /** The test with the fix; only for TEST_DEFECT. */
+  fix?: TestFiles;
 }
 
-/** Read the report block the triage-failure skill defines; undefined when it is malformed. */
-export function parseTriage(answer: string): Triage | undefined {
+/** Read the report block the triage-failure skill defines; undefined when it is malformed. A file that the answer leaves out stays as it is. */
+export function parseTriage(answer: string, current: TestFiles): Triage | undefined {
   const field = (name: string): string | undefined => answer.match(new RegExp(`^\\W*${name}\\W*:\\W*(.+)$`, 'm'))?.[1].trim();
   const category = CATEGORIES.find((c) => c === field('CATEGORY')?.replace(/\W+$/, ''));
   if (!category) return undefined;
@@ -25,7 +25,7 @@ export function parseTriage(answer: string): Triage | undefined {
     category,
     rootCause: field('ROOT_CAUSE') ?? 'not given',
     change: field('CHANGE') ?? 'not given',
-    code: category === 'TEST_DEFECT' ? extractCode(answer) : undefined,
+    fix: category === 'TEST_DEFECT' ? completeFiles(extractFiles(answer), current) : undefined,
   };
 }
 
@@ -35,7 +35,7 @@ export interface DebuggerInput {
   file: string;
   /** What the test is for: the plan of a new test, or the run history of an existing one. */
   context: string;
-  code: string;
+  files: TestFiles;
   failures: TestFailure[];
   /** Why the previous fix was rejected before it could be run. */
   problems: string[];
@@ -51,8 +51,8 @@ export function showFailures(failures: TestFailure[]): string {
   return shown.join('\n\n');
 }
 
-/** Debugger: classifies a failure and, only for a test defect, proposes a corrected file. */
-export async function runDebugger({ root, model, file, context, code, failures, problems }: DebuggerInput) {
+/** Debugger: classifies a failure and, only for a test defect, proposes corrected files. */
+export async function runDebugger({ root, model, file, context, files, failures, problems }: DebuggerInput) {
   const { text, usage } = await generateText({
     model,
     maxOutputTokens: LIMITS.maxOutputTokens,
@@ -65,7 +65,7 @@ export async function runDebugger({ root, model, file, context, code, failures, 
     ].join('\n'),
     prompt: [
       context,
-      `The current ${file}:\n\`\`\`ts\n${code}\`\`\``,
+      `The current files. ${showFiles(file, files)}`,
       `Playwright reported ${failures.length} failure(s):\n${showFailures(failures)}`,
       ...(problems.length
         ? [`Your previous fix was not accepted:\n${problems.map((p) => `- ${p}`).join('\n')}`]
@@ -75,5 +75,5 @@ export async function runDebugger({ root, model, file, context, code, failures, 
     stopWhen: isStepCount(LIMITS.agentSteps),
     prepareStep: ({ stepNumber }) => (stepNumber >= LIMITS.agentSteps - 1 ? { activeTools: [] } : {}),
   });
-  return { triage: parseTriage(text), answer: text, usage };
+  return { triage: parseTriage(text, files), answer: text, usage };
 }

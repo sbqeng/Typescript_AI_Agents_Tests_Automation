@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test';
-import type { Product } from '../data/products';
+import { productNamed, type ProductName } from '../data/products';
 import { BasePage } from './base_page';
 // Circular with inventory_page: safe, because InventoryPage is only used inside a method.
 import { InventoryPage } from './inventory_page';
@@ -20,12 +20,12 @@ export class ProductPage extends BasePage {
     return this.locator('detail');
   }
 
-  removeButton(product: Product): Locator {
-    return this.locator('remove_button', { id: product.id });
+  removeButton(product: ProductName): Locator {
+    return this.locator('remove_button', { id: productNamed(product).id });
   }
 
-  async addToCart(product: Product): Promise<void> {
-    await this.locator('add_to_cart_button', { id: product.id }).click();
+  async addToCart(product: ProductName): Promise<void> {
+    await this.locator('add_to_cart_button', { id: productNamed(product).id }).click();
   }
 
   async backToInventory(): Promise<InventoryPage> {

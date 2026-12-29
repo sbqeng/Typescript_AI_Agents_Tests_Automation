@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test';
-import type { Product } from '../data/products';
+import { productNamed, type ProductName } from '../data/products';
 import { BasePage } from './base_page';
 import { CheckoutInfoPage } from './checkout_info_page';
 // Circular with inventory_page: safe, because InventoryPage is only used inside a method.
@@ -29,8 +29,8 @@ export class CartPage extends BasePage {
   }
 
   /** The number of sheets of a product. */
-  quantity(product: Product): Locator {
-    return this.locator('quantity', { id: product.id });
+  quantity(product: ProductName): Locator {
+    return this.locator('quantity', { id: productNamed(product).id });
   }
 
   async open(): Promise<void> {
@@ -43,17 +43,17 @@ export class CartPage extends BasePage {
   }
 
   /** Click + this many times. */
-  async increase(product: Product, times = 1): Promise<void> {
-    for (let i = 0; i < times; i += 1) await this.page.getByRole('button', { name: `One more ${product.name}` }).click();
+  async increase(product: ProductName, times = 1): Promise<void> {
+    for (let i = 0; i < times; i += 1) await this.page.getByRole('button', { name: `One more ${product}` }).click();
   }
 
   /** Click − this many times. */
-  async decrease(product: Product, times = 1): Promise<void> {
-    for (let i = 0; i < times; i += 1) await this.page.getByRole('button', { name: `One fewer ${product.name}` }).click();
+  async decrease(product: ProductName, times = 1): Promise<void> {
+    for (let i = 0; i < times; i += 1) await this.page.getByRole('button', { name: `One fewer ${product}` }).click();
   }
 
-  async remove(product: Product): Promise<void> {
-    await this.locator('remove_button', { id: product.id }).click();
+  async remove(product: ProductName): Promise<void> {
+    await this.locator('remove_button', { id: productNamed(product).id }).click();
   }
 
   async goToCheckout(): Promise<CheckoutInfoPage> {

@@ -1,0 +1,5 @@
+# Rule: No field is blank or has spaces around it, because the shop refuses a blank and trims the rest.
+every field is filled:
+  first name: { field: firstName }
+  last name: { field: lastName }
+  postal code: { field: postalCode }

@@ -1,0 +1,24 @@
+# Rule: The right password gives a token, the username, and the persona, which is null for a customer.
+sign-in returns a token:
+  customer: { username: anna, password: anna-pass, persona: null }
+  standard: { username: standard, password: mosaic-pass, persona: standard }
+  problem: { username: problem, password: mosaic-pass, persona: problem }
+  error: { username: error, password: mosaic-pass, persona: error }
+  visual: { username: visual, password: mosaic-pass, persona: visual }
+
+# Rule: Negative: wrong credentials get 401. The locked persona gets 403 and the reason, even with the right password.
+sign-in is refused:
+  wrong password: { username: anna, password: not-the-password, status: 401, error: Username and password do not match any user in this shop }
+  unknown user: { username: nobody, password: x, status: 401, error: Username and password do not match any user in this shop }
+  both empty: { username: '', password: '', status: 401, error: Username and password do not match any user in this shop }
+  locked out: { username: locked, password: mosaic-pass, status: 403, error: 'Sorry, this user has been locked out' }
+
+# Rule: Edge: signing in twice gives two different tokens.
+each sign-in gets its own token:
+  username: anna
+  password: anna-pass
+
+# Rule: Negative: without a token that the shop gave out, nobody can list orders.
+orders need a valid token:
+  no token: { token: '', error: log in first }
+  made-up token: { token: tok-made-up, error: log in first }

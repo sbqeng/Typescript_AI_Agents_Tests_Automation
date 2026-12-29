@@ -7,6 +7,7 @@ import { orchestrate } from '../agents/orchestrator/write_flow';
 import type { TestPlan } from '../agents/planner';
 import { LIMITS } from '../config';
 import { RunLog } from '../tools/run_log';
+import { paramsPath, type TestFiles } from '../tools/test_files';
 import { runPlaywright, type RunTests, type TestRun } from '../tools/test_runner';
 
 /** The whole pipeline with scripted model answers, the real checks, and a throwaway project copy. */
@@ -20,10 +21,9 @@ const TAX = 'export const calculateTax = (subtotal: number): number => Math.roun
 const PLAN: TestPlan = {
   tier: 'unit',
   file: FILE,
-  describe: 'TestRounding',
   summary: 'Tax rounding',
   tests: [{
-    name: 'test_rounds_tax',
+    name: 'rounds tax',
     rule: 'Tax is rounded to cents',
     fixtures: [],
     cases: [{ id: 'ten', kind: 'positive', input: '10', expected: '0.8' }],
@@ -33,28 +33,26 @@ const PLAN: TestPlan = {
   notAllowed: '',
 };
 
-const code = (expected: number): string => `import { doc, expect, param, parametrize, test } from '../fixtures';
-import { calculateTax } from '../../src/utils/tax';
+const CODE = `import { calculateTax } from '../../src/utils/tax';
+import { expect, testsFrom } from '../cases';
 
-/** Tax rounding. */
-test.describe('TestRounding', { tag: '@unit' }, () => {
-  parametrize('test_rounds_tax', [
-    param({ subtotal: 10, expected: ${expected} }, 'ten'),
-  ], {
-    annotation: doc('Tax is rounded to cents.'),
-  }, ({ subtotal, expected }) => async () => {
-    await test.step('1. Expect the rounded tax', async () => {
-      expect(calculateTax(subtotal)).toBe(expected);
-    });
-  });
+const test = testsFrom('unit/rounding.yaml');
+
+test.each('rounds tax', async ({ data }) => {
+  expect(calculateTax(data.subtotal)).toBe(data.expected);
 });
 `;
-const block = (text: string): string => `\`\`\`ts\n${text}\`\`\``;
+const params = (expected: number, more = ''): string => `# Rule: Tax is rounded to cents.
+rounds tax:
+  ten: { subtotal: 10, expected: ${expected} }
+${more}`;
+const yaml = (text: string): string => `\`\`\`yaml\n${text}\`\`\``;
+const block = (expected: number, code = CODE): string => `\`\`\`ts\n${code}\`\`\`\n${yaml(params(expected))}`;
 const triage = (category: string, fix = ''): string => `CATEGORY: ${category}\nROOT_CAUSE: because\nCHANGE: something\n${fix}`;
 const verdict = (confirmed: boolean, reason = 'the evidence shows it'): string => JSON.stringify({ confirmed, reason });
 
 const GREEN: TestRun = { passed: 1, failures: [] };
-const RED: TestRun = { passed: 0, failures: [{ title: 'TestRounding › test_rounds_tax[ten]', error: 'expected 1, received 0.8' }] };
+const RED: TestRun = { passed: 0, failures: [{ title: 'rounds tax: ten', error: 'expected 1, received 0.8' }] };
 
 /** A model that gives these answers in order, and fails the test if it is called more often. */
 function scripted(...answers: string[]) {
@@ -108,29 +106,36 @@ function run(
 }
 
 const target = (): string => path.join(root, FILE);
+const valuesFile = (): string => path.join(root, paramsPath(FILE));
+const saved = (): TestFiles => ({ code: fs.readFileSync(target(), 'utf8'), params: fs.readFileSync(valuesFile(), 'utf8') });
+const nothingLeft = (): void => expect([target(), valuesFile()].filter((f) => fs.existsSync(f))).toEqual([]);
+const put = (): void => {
+  fs.writeFileSync(target(), CODE);
+  fs.writeFileSync(valuesFile(), params(0.8));
+};
 
 describe('orchestrate', () => {
   it('plans, writes, runs with real Playwright, and keeps the passing test', async () => {
-    const { outcome, log } = run({ executor: [block(code(0.8))] }, runPlaywright);
+    const { outcome, log } = run({ executor: [block(0.8)] }, runPlaywright);
     expect(await outcome).toMatchObject({ status: 'passed', passed: 1, debugAttempts: 0, tokens: { input: 20, output: 10 } });
-    expect(fs.readFileSync(target(), 'utf8')).toBe(code(0.8));
-    expect(fs.readdirSync(log.dir)).toEqual(expect.arrayContaining(['plan-1.json', 'version-1.ts', 'report-1.json', 'summary.json', 'progress.log']));
+    expect(saved()).toEqual({ code: CODE, params: params(0.8) });
+    expect(fs.readdirSync(log.dir)).toEqual(expect.arrayContaining(['plan-1.json', 'version-1.ts', 'version-1.yaml', 'report-1.json', 'summary.json', 'progress.log']));
   });
 
   it('debugs a real failing test until it passes', async () => {
     const { outcome, models } = run(
-      { executor: [block(code(1))], debugger: [triage('TEST_DEFECT', block(code(0.8)))], verifier: [verdict(true)] },
+      { executor: [block(1)], debugger: [triage('TEST_DEFECT', block(0.8))], verifier: [verdict(true)] },
       runPlaywright,
     );
     expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 1 });
-    expect(fs.readFileSync(target(), 'utf8')).toBe(code(0.8));
+    expect(saved()).toEqual({ code: CODE, params: params(0.8) });
     // The debugger saw Playwright's own error, not a summary.
     expect(JSON.stringify(models.debugger.doGenerateCalls[0].prompt)).toContain('Received: 0.8');
   });
 
   it('sends the exact check problems back to the executor', async () => {
-    const wrong = code(0.8).replace('calculateTax(subtotal)', 'calculateVat(subtotal)');
-    const { outcome, models } = run({ executor: [block(wrong), block(code(0.8))] }, [GREEN]);
+    const wrong = CODE.replace('calculateTax(data', 'calculateVat(data');
+    const { outcome, models } = run({ executor: [block(0.8, wrong), block(0.8)] }, [GREEN]);
     expect(await outcome).toMatchObject({ status: 'passed' });
     expect(JSON.stringify(models.executor.doGenerateCalls[1].prompt)).toContain("Cannot find name 'calculateVat'");
   });
@@ -141,20 +146,20 @@ describe('orchestrate', () => {
       throw new Error('must not run');
     });
     expect(await outcome).toMatchObject({ status: 'rejected' });
-    expect(fs.existsSync(target())).toBe(false);
+    nothingLeft();
   });
 
   it('stops at the debug limit and removes the failing test', async () => {
-    const fixes = Array.from({ length: LIMITS.debugAttempts }, () => triage('TEST_DEFECT', block(code(1))));
-    const { outcome } = run({ executor: [block(code(1))], debugger: fixes }, []);
+    const fixes = Array.from({ length: LIMITS.debugAttempts }, () => triage('TEST_DEFECT', block(1)));
+    const { outcome } = run({ executor: [block(1)], debugger: fixes }, []);
     expect(await outcome).toMatchObject({ status: 'failed', debugAttempts: LIMITS.debugAttempts });
-    expect(fs.existsSync(target())).toBe(false);
+    nothingLeft();
   });
 
   it('does not run a fix that weakens the test', async () => {
-    const weakened = code(1).replace('toBe(expected)', 'toBeDefined()').replace('({ subtotal, expected })', '({ subtotal })');
+    const weakened = CODE.replace('toBe(data.expected)', 'toMatchObject(data.expected)');
     const { outcome, models } = run(
-      { executor: [block(code(1))], debugger: [triage('TEST_DEFECT', block(weakened)), triage('TEST_DEFECT', block(code(0.8)))], verifier: [verdict(true)] },
+      { executor: [block(1)], debugger: [triage('TEST_DEFECT', block(1, weakened)), triage('TEST_DEFECT', block(0.8))], verifier: [verdict(true)] },
       [RED, GREEN],
     );
     expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 2 });
@@ -162,17 +167,17 @@ describe('orchestrate', () => {
   });
 
   it('reports a site bug once the verifier confirms it, without changing the test', async () => {
-    const { outcome, models } = run({ executor: [block(code(1))], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED]);
+    const { outcome, models } = run({ executor: [block(1)], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED]);
     expect(await outcome).toMatchObject({ status: 'app_bug', message: 'because Confirmed: received 0.8 breaks the rule', failures: RED.failures });
-    expect(fs.existsSync(target())).toBe(false);
+    nothingLeft();
     expect(JSON.stringify(models.verifier.doGenerateCalls[0].prompt)).toContain('the site is wrong (APP_BUG)');
   });
 
   it('sends a site-bug verdict the verifier does not confirm back to the debugger', async () => {
     const { outcome, models } = run(
       {
-        executor: [block(code(1))],
-        debugger: [triage('APP_BUG'), triage('TEST_DEFECT', block(code(0.8)))],
+        executor: [block(1)],
+        debugger: [triage('APP_BUG'), triage('TEST_DEFECT', block(0.8))],
         verifier: [verdict(false, 'the plan expects 0.8'), verdict(true)],
       },
       [RED, GREEN],
@@ -182,18 +187,18 @@ describe('orchestrate', () => {
   });
 
   it('refuses a site-bug verdict on an error from the test code, without asking the verifier', async () => {
-    const typo = { passed: 0, failures: [{ title: 'TestRounding › test_rounds_tax[ten]', error: 'TypeError: page.addToCart is not a function' }] };
-    const { outcome, models } = run({ executor: [block(code(0.8))], debugger: [triage('APP_BUG'), triage('TEST_DEFECT', block(code(0.8)))] }, [typo, GREEN]);
+    const typo = { passed: 0, failures: [{ title: 'rounds tax: ten', error: 'TypeError: page.addToCart is not a function' }] };
+    const { outcome, models } = run({ executor: [block(0.8)], debugger: [triage('APP_BUG'), triage('TEST_DEFECT', block(0.8))] }, [typo, GREEN]);
     expect(await outcome).toMatchObject({ status: 'passed' });
     expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('every error comes from the test code');
   });
 
   it('accepts a network verdict only when an error shows a network problem', async () => {
-    const slow = { passed: 0, failures: [{ title: 'TestRounding › test_rounds_tax[ten]', error: 'page.goto: Timeout 30000ms exceeded' }] };
-    expect(await run({ executor: [block(code(0.8))], debugger: [triage('ENVIRONMENT')] }, [slow]).outcome).toMatchObject({ status: 'environment' });
+    const slow = { passed: 0, failures: [{ title: 'rounds tax: ten', error: 'page.goto: Timeout 30000ms exceeded' }] };
+    expect(await run({ executor: [block(0.8)], debugger: [triage('ENVIRONMENT')] }, [slow]).outcome).toMatchObject({ status: 'environment' });
 
     const limit = LIMITS.debugAttempts;
-    const { outcome } = run({ executor: [block(code(1))], debugger: Array(limit).fill(triage('ENVIRONMENT')) }, [RED]);
+    const { outcome } = run({ executor: [block(1)], debugger: Array(limit).fill(triage('ENVIRONMENT')) }, [RED]);
     expect(await outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('no failure shows one') });
   });
 
@@ -201,8 +206,8 @@ describe('orchestrate', () => {
     let runs = 0;
     const { outcome, models } = run(
       {
-        executor: [block(code(1))],
-        debugger: Array(LIMITS.debugAttempts).fill(triage('TEST_DEFECT', block(code(0.8)))),
+        executor: [block(1)],
+        debugger: Array(LIMITS.debugAttempts).fill(triage('TEST_DEFECT', block(0.8))),
         verifier: Array(LIMITS.debugAttempts).fill(verdict(false, 'only matches the site')),
       },
       async () => {
@@ -212,12 +217,12 @@ describe('orchestrate', () => {
     );
     expect(await outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('only matches the site') });
     expect(runs).toBe(1);
-    expect(JSON.stringify(models.verifier.doGenerateCalls[0].prompt)).toContain('expected: 1 }  →  { subtotal: 10, expected: 0.8 }');
+    expect(JSON.stringify(models.verifier.doGenerateCalls[0].prompt)).toContain('rounds tax: ten: expected: 1  →  0.8');
   });
 
   it('recognises a network failure without asking a model', async () => {
     const offline = { passed: 0, failures: [{ title: 't', error: 'net::ERR_INTERNET_DISCONNECTED' }] };
-    expect(await run({ executor: [block(code(0.8))] }, [offline]).outcome).toMatchObject({
+    expect(await run({ executor: [block(0.8)] }, [offline]).outcome).toMatchObject({
       status: 'environment', debugAttempts: 0, message: expect.stringContaining('net::ERR_INTERNET_DISCONNECTED'),
     });
   });
@@ -235,12 +240,12 @@ describe('orchestrate', () => {
     const { outcome, models } = run({ planner: [JSON.stringify(plan)] }, [], 'open https://example.com and check its title');
     expect(await outcome).toMatchObject({ status: 'not_allowed', message: 'It opens another site.' });
     expect(models.planner.doGenerateCalls).toHaveLength(1);
-    expect(fs.existsSync(target())).toBe(false);
+    nothingLeft();
   });
 
   it('does not let the planner refuse a goal that shows no reason for it', async () => {
     const refused = JSON.stringify({ ...PLAN, tests: [], notAllowed: 'It opens another site.' });
-    const { outcome, models } = run({ planner: [refused, JSON.stringify(PLAN)], executor: [block(code(0.8))] }, [GREEN]);
+    const { outcome, models } = run({ planner: [refused, JSON.stringify(PLAN)], executor: [block(0.8)] }, [GREEN]);
     expect(await outcome).toMatchObject({ status: 'passed' });
     expect(JSON.stringify(models.planner.doGenerateCalls[1].prompt)).toContain('names no other site, command or file');
 
@@ -249,14 +254,14 @@ describe('orchestrate', () => {
 
   it('does not let the planner block a run on something that already exists', async () => {
     const plan = { ...PLAN, missingApi: ['SiteHeader.logout'] };
-    const { outcome, models } = run({ planner: [JSON.stringify(plan), JSON.stringify(PLAN)], executor: [block(code(0.8))] }, [GREEN]);
+    const { outcome, models } = run({ planner: [JSON.stringify(plan), JSON.stringify(PLAN)], executor: [block(0.8)] }, [GREEN]);
     expect(await outcome).toMatchObject({ status: 'passed' });
     expect(JSON.stringify(models.planner.doGenerateCalls[1].prompt)).toContain('SiteHeader.logout, which already exists');
   });
 
   it('retries when the plan is not readable, and gives up cleanly at the limit', async () => {
     const cutOff = JSON.stringify(PLAN).slice(0, 80);
-    const retried = run({ planner: [cutOff, JSON.stringify(PLAN)], executor: [block(code(0.8))] }, [GREEN]);
+    const retried = run({ planner: [cutOff, JSON.stringify(PLAN)], executor: [block(0.8)] }, [GREEN]);
     expect(await retried.outcome).toMatchObject({ status: 'passed' });
     expect(JSON.stringify(retried.models.planner.doGenerateCalls[1].prompt)).toContain('not valid JSON');
 
@@ -271,27 +276,31 @@ describe('orchestrate', () => {
   });
 
   describe('extending a file with tests that fail already', () => {
-    const old = (title: string) => ({ title: `TestRounding › ${title}`, error: 'expected 2, received 1' });
+    const old = (title: string) => ({ title: `${title}`, error: 'expected 2, received 1' });
     const extend = (runs: TestRun[], fixes: string[] = []) => {
-      fs.writeFileSync(target(), code(0.8));
-      return run({ executor: [block(`${code(0.8)}// changed\n`)], debugger: fixes }, runs);
+      put();
+      const code = `${CODE}\ntest.each('old', async ({ data }) => {\n  expect(data.x).toBe(1);\n});\n`;
+      const values = params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n');
+      fs.writeFileSync(target(), code);
+      fs.writeFileSync(valuesFile(), values);
+      return run({ executor: [yaml(`${values}  b: { x: 1 }\n`)], debugger: fixes }, runs);
     };
 
     it('leaves them alone, and names them', async () => {
-      const before = { passed: 1, failures: [old('test_old[a]')] };
+      const before = { passed: 1, failures: [old('old: a')] };
       const { outcome, models } = extend([before, before]);
-      expect(await outcome).toMatchObject({ status: 'passed', message: expect.stringContaining('failed before this run and still do: TestRounding › test_old[a]') });
+      expect(await outcome).toMatchObject({ status: 'passed', message: expect.stringContaining('failed before this run and still do: old: a') });
       expect(models.debugger.doGenerateCalls).toHaveLength(0);
-      expect(fs.readFileSync(target(), 'utf8')).toContain('// changed');
+      expect(saved().params).toContain('  b: { x: 1 }');
     });
 
     const unreadable = { title: 'loading the test file', error: 'x' };
     it.each([
-      ['a planned case that failed before', [old('test_rounds_tax[ten]')], [old('test_rounds_tax[ten]')]],
-      ['a test that passed before', [], [old('test_old[a]')]],
+      ['a planned case that failed before', [old('rounds tax: ten')], [old('rounds tax: ten')]],
+      ['a test that passed before', [], [old('old: a')]],
       ['a file that does not load', [unreadable], [unreadable]],
     ])('still debugs %s', async (_name, before, after) => {
-      const { outcome, models } = extend([{ passed: 1, failures: before }, { passed: 0, failures: after }, GREEN], [triage('TEST_DEFECT', block(code(0.8)))]);
+      const { outcome, models } = extend([{ passed: 1, failures: before }, { passed: 0, failures: after }, GREEN], [triage('TEST_DEFECT', yaml(`${params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n')}  b: { x: 1 }\n`))]);
       expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 1 });
       expect(models.debugger.doGenerateCalls).toHaveLength(1);
     });
@@ -299,20 +308,20 @@ describe('orchestrate', () => {
     it('stops at once when the shop does not start', async () => {
       const down = { passed: 0, failures: [{ title: 'x', error: 'Error: the shop did not start in 20 s' }] };
       expect(await extend([down]).outcome).toMatchObject({ status: 'environment', message: expect.stringContaining('the shop did not start') });
-      expect(fs.readFileSync(target(), 'utf8')).toBe(code(0.8));
+      expect(saved().params).not.toContain('  b: { x: 1 }');
     });
   });
 
   it('puts an existing file back when the run crashes', async () => {
-    fs.writeFileSync(target(), code(0.8));
+    put();
     let runs = 0;
-    const { outcome } = run({ executor: [block(`${code(0.8)}// changed\n`)] }, async () => {
+    const { outcome } = run({ executor: [yaml(params(0.8, '  twenty: { subtotal: 20, expected: 1.6 }\n'))] }, async () => {
       runs += 1;
       if (runs === 1) return GREEN; // the file as it was
-      expect(fs.readFileSync(target(), 'utf8')).toContain('// changed');
+      expect(saved().params).toContain('twenty');
       throw new Error('crash');
     });
     await expect(outcome).rejects.toThrow('crash');
-    expect(fs.readFileSync(target(), 'utf8')).toBe(code(0.8));
+    expect(saved()).toEqual({ code: CODE, params: params(0.8) });
   });
 });

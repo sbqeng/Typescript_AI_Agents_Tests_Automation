@@ -1,15 +1,13 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { LanguageModel, LanguageModelUsage } from 'ai';
 import { LIMITS, type Role } from '../../config';
-import { checkConventions, checkMatchesPlan, checkNotWeakened, checkTypes, expectationChanges } from '../../tools/checks';
+import { checkConventions, checkMatchesPlan, checkNotWeakened, checkTypes, expectationChanges, outlineTests, titlesOf } from '../../tools/checks';
 import { checkNotAllowed } from '../../tools/claims';
-import { lineDiff } from '../../tools/diff';
 import type { RunLog } from '../../tools/run_log';
 import { alreadyInLibrary } from '../../tools/source_index';
+import { filesDiff, readTestFiles, removeTestFiles, writeTestFiles, type TestFiles } from '../../tools/test_files';
 import { environmentMessage, isEnvironmentFailure, runPlaywright, type RunTests, type TestFailure } from '../../tools/test_runner';
 import { runDebugger } from '../debugger';
-import { runExecutor } from '../executor';
+import { runExecutor, type Attempt } from '../executor';
 import { runPlanner, validatePlan, type TestPlan } from '../planner';
 import { makeJudge } from './decide';
 
@@ -30,7 +28,7 @@ export interface Outcome {
   passed: number;
   failures: TestFailure[];
   debugAttempts: number;
-  /** Expected values or case data of existing tests that changed: a person must confirm these. */
+  /** Expected values or other data of existing tests that changed: a person must confirm these. */
   expectationChanges: string[];
   tokens: { input: number; output: number };
 }
@@ -43,16 +41,18 @@ export interface OrchestratorInput {
   runTests?: RunTests;
 }
 
-/** Whether a test title such as 'TestX › test_y[id]' is a case that the plan adds or changes. */
+const NO_FILES = 'the answer has no complete ```ts or ```yaml code block';
+
+/** Whether a title such as 'invalid login: empty password' is a case that the plan adds or changes. */
 const isPlanned = (plan: TestPlan, title: string): boolean =>
-  plan.tests.some((t) => t.cases.some((c) => title.endsWith(` › ${t.name}[${c.id}]`)));
+  plan.tests.some((t) => [t.name, ...titlesOf({ name: t.name, cases: t.cases.map((c) => c.id) })].includes(title));
 
 /**
  * Orchestrator for `npm run agent`: planner → executor → checks → run → (debugger → checks → run)*.
  * Its role and rules are at the top of decide.ts.
  *
  * Only a passing test stays in tests/. In every other outcome, including a crash or Ctrl+C, the
- * target file is put back as it was and the attempts stay in the run folder.
+ * two target files are put back as they were and the attempts stay in the run folder.
  */
 export async function orchestrate({ root, goal, models, log, runTests = runPlaywright }: OrchestratorInput): Promise<Outcome> {
   const tokens = { input: 0, output: 0 };
@@ -100,48 +100,52 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     return finish('blocked', `add these to src/pages first: ${plan.missingApi.join(', ')}`);
   }
   const cases = plan.tests.reduce((sum, t) => sum + t.cases.length, 0);
-  log.step('planner', `${plan.file} › ${plan.describe}: ${plan.tests.length} test(s), ${cases} case(s)`);
+  log.step('planner', `${plan.file}: ${plan.tests.length} test(s), ${cases} case(s)`);
 
-  const target = path.join(root, plan.file);
-  const existing = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : undefined;
-  if (existing !== undefined) log.save('original.ts', existing);
+  const { file } = plan;
+  const existing = readTestFiles(root, file);
+  const save = (name: string, files: TestFiles): void => {
+    log.save(`${name}.ts`, files.code);
+    log.save(`${name}.yaml`, files.params);
+  };
+  if (existing) save('original', existing);
 
-  const { tier, file } = plan;
   const checkedPlan = plan;
-  const check = (code: string, before: string | undefined): string[] => [
-    ...checkConventions(code, tier),
-    ...checkMatchesPlan(code, checkedPlan),
-    ...(before === undefined ? [] : checkNotWeakened(before, code)),
-    ...checkTypes(root, file, code),
+  const check = (candidate: TestFiles, before: TestFiles | undefined): string[] => [
+    ...checkConventions(candidate, file),
+    ...checkMatchesPlan(candidate, checkedPlan),
+    ...(before ? checkNotWeakened(before, candidate) : []),
+    ...checkTypes(root, file, candidate.code),
   ];
 
   // 2. Write, until the checks pass
-  let code: string | undefined;
-  let previous: { code: string; problems: string[] } | undefined;
-  for (let attempt = 1; attempt <= LIMITS.writeAttempts && !code; attempt += 1) {
+  let files: TestFiles | undefined;
+  let previous: Attempt | undefined;
+  for (let attempt = 1; attempt <= LIMITS.writeAttempts && !files; attempt += 1) {
     log.step('executor', `writing ${file} (attempt ${attempt}/${LIMITS.writeAttempts})`);
     const result = await runExecutor({ root, model: models.executor, plan, existing, previous });
     count(result.usage);
     log.save(`executor-${attempt}.md`, result.answer);
-    const problems = result.code ? check(result.code, existing) : ['the answer has no complete ```ts code block'];
+    const problems = result.files ? check(result.files, existing) : [NO_FILES];
     if (problems.length === 0) {
-      code = result.code;
+      files = result.files;
       log.step('checks', 'conventions, plan and types OK');
     } else {
-      previous = { code: result.code ?? '', problems };
+      previous = { files: result.files, problems };
       log.save(`executor-${attempt}-problems.txt`, problems.join('\n'));
       log.step('checks', `${problems.length} problem(s), first: ${problems[0]}`);
     }
   }
-  if (!code) return finish('rejected', `no version passed the checks: ${previous?.problems.slice(0, 3).join('; ')}`);
+  if (!files) return finish('rejected', `no version passed the checks: ${previous?.problems.slice(0, 3).join('; ')}`);
 
   // 3. When extending a file, learn which of its tests fail already: they are not this run's business.
   let failedBefore = new Set<string>();
-  if (existing !== undefined) {
+  if (existing) {
     log.step('playwright', `running ${file} as it is, to know which tests fail already`);
     const before = await runTests(root, file, log.path('report-before.json'));
     if (isEnvironmentFailure(before)) return finish('environment', environmentMessage(before), { file, failures: before.failures });
-    failedBefore = new Set(before.failures.map((f) => f.title).filter((title) => title.endsWith(']') && !isPlanned(plan, title)));
+    const titles = new Set(outlineTests(existing).flatMap(titlesOf));
+    failedBefore = new Set(before.failures.map((f) => f.title).filter((title) => titles.has(title) && !isPlanned(checkedPlan, title)));
     if (failedBefore.size > 0) log.step('playwright', `${failedBefore.size} test(s) fail already and are left as they are`);
   }
 
@@ -152,17 +156,16 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   let stillFailing: string[] = [];
   const restore = (): void => {
     if (keep) return;
-    if (existing === undefined) fs.rmSync(target, { force: true });
-    else fs.writeFileSync(target, existing);
+    if (existing) writeTestFiles(root, file, existing);
+    else removeTestFiles(root, file);
   };
   process.once('exit', restore);
   try {
     let runNumber = 0;
-    const run = async (candidate: string) => {
+    const run = async (candidate: TestFiles) => {
       runNumber += 1;
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, candidate);
-      log.save(`version-${runNumber}.ts`, candidate);
+      writeTestFiles(root, file, candidate);
+      save(`version-${runNumber}`, candidate);
       log.step('playwright', `running ${file}`);
       const result = await runTests(root, file, log.path(`report-${runNumber}.json`));
       stillFailing = result.failures.filter((f) => failedBefore.has(f.title)).map((f) => f.title);
@@ -172,8 +175,8 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       return { passed: result.passed, failures };
     };
 
-    const firstVersion = code;
-    let result = await run(code);
+    const firstVersion = files;
+    let result = await run(files);
     let problems: string[] = [];
     while (result.failures.length > 0) {
       const detail = { file, passed: result.passed, failures: result.failures };
@@ -187,7 +190,7 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       debugAttempts += 1;
       log.step('debugger', `diagnosing (attempt ${debugAttempts}/${LIMITS.debugAttempts})`);
       const { triage, answer, usage } = await runDebugger({
-        root, model: models.debugger, file, context: planContext, code, failures: result.failures, problems,
+        root, model: models.debugger, file, context: planContext, files, failures: result.failures, problems,
       });
       count(usage);
       log.save(`debugger-${debugAttempts}.md`, answer);
@@ -197,7 +200,7 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
         continue;
       }
       log.step('debugger', `${triage.category}: ${triage.rootCause}`);
-      const evidence = { file, code, failures: result.failures, context: planContext };
+      const evidence = { file, files, failures: result.failures, context: planContext };
       if (triage.category !== 'TEST_DEFECT') {
         const decision = await judge.verdict(triage, evidence);
         if (!decision.accepted) {
@@ -208,21 +211,21 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
         return finish(status, `${triage.rootCause} Confirmed: ${decision.reason}`, detail);
       }
 
-      problems = triage.code ? check(triage.code, code) : ['the answer has no complete ```ts code block'];
-      if (problems.length > 0 || !triage.code) {
+      problems = triage.fix ? check(triage.fix, files) : [NO_FILES];
+      if (problems.length > 0 || !triage.fix) {
         log.step('checks', `fix rejected: ${problems[0]}`);
         continue;
       }
-      const changes = expectationChanges(code, triage.code);
+      const changes = expectationChanges(files, triage.fix);
       if (changes.length > 0) {
-        const decision = await judge.fix(triage, changes, lineDiff(code, triage.code), evidence);
+        const decision = await judge.fix(triage, changes, filesDiff(file, files, triage.fix), evidence);
         if (!decision.accepted) {
           problems = [`your fix changes expected values, and that was not accepted: ${decision.reason}`];
           continue;
         }
       }
-      code = triage.code;
-      result = await run(code);
+      files = triage.fix;
+      result = await run(files);
     }
 
     keep = true;
@@ -231,7 +234,7 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     return finish('passed', `${what} ready for your review${note}`, {
       file,
       passed: result.passed,
-      expectationChanges: expectationChanges(existing ?? firstVersion, code),
+      expectationChanges: expectationChanges(existing ?? firstVersion, files),
     });
   } finally {
     process.off('exit', restore);

@@ -2,18 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { debugTest, findTest } from './agents/orchestrator/debug_flow';
+import { allTests, debugTest, findTest } from './agents/orchestrator/debug_flow';
 import { orchestrate } from './agents/orchestrator/write_flow';
 import { makeModel, modelSpec, ROLES, sandboxMode, type Role } from './config';
 import { RunLog } from './tools/run_log';
+import { paramsPath } from './tools/test_files';
 import { requireSandbox, sandboxRunner } from './tools/sandbox';
 import { runPlaywright, type RunTests } from './tools/test_runner';
 
 const HELP = `Usage: npm run agent -- [--local] "testing goal in plain English"
-       npm run debug -- [--runs 5] [--fix] [--local] test_name
+       npm run debug -- [--runs 5] [--fix] [--local] "test name"
 
 npm run agent writes a test. npm run debug runs an existing test several times in a row, finds the
-cause of a failure and proposes a fix. Use test_name[case_id] for one case.
+cause of a failure and proposes a fix. Use "test name: case" for one case.
 
   --runs N  how many times to run the test, before and after the fix (default 5)
   --fix     save a fix that passes every run; without it the fix is only shown
@@ -59,7 +60,7 @@ async function main(): Promise<number> {
   if (values.debug) {
     const runs = Number(values.runs);
     if (!Number.isInteger(runs) || runs < 1 || runs > 50) throw new Error('--runs must be a whole number from 1 to 50.');
-    if (positionals.length !== 1) throw new Error('Give one test name, e.g. npm run debug -- test_name --runs 5');
+    if (positionals.length !== 1) throw new Error('Give one test name, e.g. npm run debug -- "invalid login" --runs 5');
     return debug(root, positionals[0], runs, values.fix ?? false, models, specs, runTests);
   }
 
@@ -70,8 +71,8 @@ async function main(): Promise<number> {
     prompt.close();
   }
   if (!goal) throw new Error('No testing goal given.');
-  const named = /^(debug|fix)\b/i.test(goal) && goal.match(/\btest_[a-z0-9_]+/)?.[0];
-  if (named) throw new Error(`This command writes tests. To debug an existing one, run:\n  npm run debug -- ${named} --runs 5`);
+  const named = /^(debug|fix)\b/i.test(goal) && allTests(root).map((t) => t.name).filter((name) => goal.toLowerCase().includes(name.toLowerCase())).sort((a, b) => b.length - a.length)[0];
+  if (named) throw new Error(`This command writes tests. To debug an existing one, run:\n  npm run debug -- "${named}" --runs 5`);
 
   const log = new RunLog(root, goal);
   log.step('orchestrator', `goal: ${goal}`);
@@ -92,7 +93,7 @@ const whereTestsRun = (runTests: RunTests): string =>
 
 function showExpectationChanges(changes: string[]): void {
   if (changes.length === 0) return;
-  console.log('\n⚠ Expected values or case data changed. Confirm that the new ones are right, not just what the site does:');
+  console.log('\n⚠ Expected values or other data changed. Confirm that the new ones are right, not just what the site does:');
   for (const change of changes) console.log(`  ${change}`);
 }
 
@@ -113,9 +114,9 @@ async function debug(
   const folder = path.relative(process.cwd(), log.dir);
 
   console.log(`\nStatus:  ${outcome.status}\nResult:  ${outcome.message}`);
-  if (outcome.diff) console.log(`\n${outcome.status === 'fixed' ? 'Saved' : 'Proposed'} change in ${outcome.file}:\n\n${outcome.diff}`);
+  if (outcome.diff) console.log(`\n${outcome.status === 'fixed' ? 'Saved' : 'Proposed'} change:\n\n${outcome.diff}`);
   showExpectationChanges(outcome.expectationChanges);
-  if (outcome.status === 'proposed') console.log(`\nTo use it:  cp ${folder}/proposal.ts ${outcome.file}`);
+  if (outcome.status === 'proposed') console.log(`\nTo use it:\n  cp ${folder}/proposal.ts ${outcome.file}\n  cp ${folder}/proposal.yaml ${paramsPath(outcome.file)}`);
   console.log(`\nTokens: ${outcome.tokens.input} in, ${outcome.tokens.output} out\nDetails: ${folder}/`);
   return ['healthy', 'proposed', 'fixed'].includes(outcome.status) ? 0 : 1;
 }

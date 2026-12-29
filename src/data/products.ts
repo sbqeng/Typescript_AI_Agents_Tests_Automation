@@ -16,6 +16,16 @@ export const SAFFRON = product(5, 'Saffron Penny Round', 1190);
 export const OBSIDIAN = product(6, 'Obsidian Chevron', 1880);
 export const ALL_PRODUCTS: readonly Product[] = [LAPIS, TERRACOTTA, VERDIGRIS, MARBLE, SAFFRON, OBSIDIAN];
 
+/** The name of a pattern, e.g. 'Lapis Hexagon'. */
+export type ProductName = string;
+
+/** The pattern with this name, as tests/params/ writes it. Throws when there is none. */
+export function productNamed(name: ProductName): Product {
+  const found = ALL_PRODUCTS.find((p) => p.name === name);
+  if (!found) throw new Error(`There is no pattern "${name}". There are: ${ALL_PRODUCTS.map((p) => p.name).join(', ')}`);
+  return found;
+}
+
 /** The most sheets of one pattern in an order. */
 export const MAX_QUANTITY = 20;
 /** The number of the first order in an empty shop. */

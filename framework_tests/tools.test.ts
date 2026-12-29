@@ -2,12 +2,12 @@ import path from 'node:path';
 import type { JSONReport } from '@playwright/test/reporter';
 import { describe, expect, it } from 'vitest';
 import { parseTriage } from '../agents/debugger';
-import { extractCode } from '../agents/executor';
 import { DEFAULT_CLOUD_MODEL, DEFAULT_LOCAL_MODEL, makeModel, modelSpec } from '../config';
 import { checkNotAllowed } from '../tools/claims';
 import { readablePath } from '../tools/filesystem';
 import { loadSkill } from '../tools/skills';
 import { testsOutline } from '../tools/source_index';
+import { completeFiles, extractFiles, movedTo } from '../tools/test_files';
 import { isEnvironmentFailure, parseReport } from '../tools/test_runner';
 
 const ROOT = path.resolve(__dirname, '..');
@@ -15,17 +15,18 @@ const ROOT = path.resolve(__dirname, '..');
 describe('skills', () => {
   it('fills the page-objects index from the real source', () => {
     const skill = loadSkill(ROOT, 'page-objects');
-    expect(skill).toContain('`login(username: string, password: string): Promise<void>` — Fill credentials');
+    expect(skill).toContain('`login(username: string, password: string): Promise<InventoryPage>` — Fill credentials');
     expect(skill).toContain('`logout(): Promise<LoginPage>`');
     expect(skill).toContain('`loggedInInventoryPage: InventoryPage`');
     expect(skill).toContain('`header: SiteHeader`');
+    expect(skill).toContain('`data` — The values of the case');
     expect(skill).toContain('randomCheckoutInfo(): CheckoutInfo');
     expect(skill).not.toContain('{{');
     expect(skill).not.toContain('loadLocators');
   });
 
   it('outlines the existing tests with their case ids', () => {
-    expect(testsOutline(ROOT)).toContain('TestLogin › test_invalid_login_shows_error [locked_out, wrong_password');
+    expect(testsOutline(ROOT)).toContain('- tests/e2e/test_login.ts\n  - valid login [anna, bob');
   });
 });
 
@@ -67,14 +68,24 @@ describe('model selection', () => {
 });
 
 describe('reading agent answers', () => {
-  it('takes the last complete code block', () => {
-    expect(extractCode('a\n```ts\nold\n```\nb\n```ts\nnew\n```')).toBe('new\n');
-    expect(extractCode('```ts\ncut off')).toBeUndefined();
+  const current = { code: 'code\n', params: 'params\n' };
+  it('takes the last complete block of each file', () => {
+    expect(extractFiles('a\n```ts\nold\n```\n```yaml\na: 1\n```\nb\n```ts\nnew\n```')).toEqual({ code: 'new\n', params: 'a: 1\n' });
+    expect(extractFiles('```ts\ncut off')).toEqual({});
+  });
+  it('keeps a file that the answer leaves out, and needs both for a new test', () => {
+    expect(completeFiles({ params: 'a: 1\n' }, current)).toEqual({ code: 'code\n', params: 'a: 1\n' });
+    expect(completeFiles({ params: 'a: 1\n' })).toBeUndefined();
+    expect(completeFiles({}, current)).toBeUndefined();
+  });
+  it('points a moved test at its own YAML file', () => {
+    const moved = movedTo('tests/e2e/test_login.ts', 'tests/e2e/test_debug_1.ts', { code: "// e2e/login.yaml\nconst test = testsFrom('e2e/login.yaml');", params: '' });
+    expect(moved.code).toBe("// e2e/login.yaml\nconst test = testsFrom('e2e/debug_1.yaml');");
   });
   it('reads a triage report, with or without markdown emphasis', () => {
-    expect(parseTriage('**CATEGORY:** APP_BUG\n**ROOT_CAUSE:** Wrong total')).toMatchObject({ category: 'APP_BUG', rootCause: 'Wrong total' });
-    expect(parseTriage('CATEGORY: TEST_DEFECT\nROOT_CAUSE: x\nCHANGE: y\n```ts\ncode\n```')).toMatchObject({ change: 'y', code: 'code\n' });
-    expect(parseTriage('It looks fine to me')).toBeUndefined();
+    expect(parseTriage('**CATEGORY:** APP_BUG\n**ROOT_CAUSE:** Wrong total', current)).toMatchObject({ category: 'APP_BUG', rootCause: 'Wrong total' });
+    expect(parseTriage('CATEGORY: TEST_DEFECT\nROOT_CAUSE: x\nCHANGE: y\n```ts\nnew\n```', current)).toMatchObject({ change: 'y', fix: { code: 'new\n', params: 'params\n' } });
+    expect(parseTriage('It looks fine to me', current)).toBeUndefined();
   });
 });
 

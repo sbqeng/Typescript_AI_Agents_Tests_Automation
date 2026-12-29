@@ -22,12 +22,12 @@ npm run typecheck
 npm run test:framework      # tests of the agents themselves (mock models, no usage)
 npm run shop:install        # download the shop, once; npm run shop opens it
 npm run agent -- "goal"     # run the agents on your Claude subscription; --local for Ollama
-npm run debug -- test_name  # run a test 5 times, diagnose it, propose a fix; --fix saves it
+npm run debug -- "name"     # run a test 5 times, diagnose it, propose a fix; --fix saves it
 ```
 
 ## Test levels
 
-Each `test.describe` has exactly one tag, matching its folder:
+The folder gives each test its tag:
 
 - **`@unit`** (`tests/unit/`) — our own pure logic. No browser or network.
 - **`@api`** (`tests/api/`) — the shop's HTTP API, through `ShopApi` (`src/api/client.ts`).
@@ -39,25 +39,27 @@ The full rules are in `skills/test-design-standard/SKILL.md`, which the agents a
 `tools/checks.ts` enforces them, and `framework_tests/checks.test.ts` runs those checks on the
 whole suite, so a hand-written test that breaks a rule fails there too. The main ones:
 
-- Declare tests with `parametrize(name, cases, details, body)` from `tests/fixtures.ts`. No
-  loops around tests and no direct `test(...)` calls. Cases are `param(values, 'id')`;
-  `product(a, b)` combines two lists, like stacked `@pytest.mark.parametrize`.
-- What a describe block covers goes in a `/** */` comment above it. The rule a test verifies
-  goes in `annotation: doc('...')`, which Allure shows as the description.
-- No `if`/`else` or `switch` in a test body. Put that logic in a page-object method or a helper
-  function above the describe block.
-- Numbered steps: `test.step('1. ...')`, restarting at 1 in each test.
-- Positive, negative and edge cases. Negative cases assert the exact error.
+- A test is always two files: the steps in `tests/<level>/test_<x>.ts`, the values in
+  `tests/params/<level>/<x>.yaml`. Never put both in one file.
+- `const test = testsFrom('e2e/login.yaml')` (`tests/cases.ts`), then `test.each('name', ...)` for several
+  cases, or `test('name', ...)` for one. The name is the same in both files, in plain words.
+- No loops, `if`, `switch`, interfaces, types, constants or helper functions in a test file. Put logic in
+  a page-object method or in `src/`. No `parametrize`, `doc` or `test.step`.
+- One comment above each name in the YAML file: `# Rule: ` and what the test proves. Allure shows it as the
+  description, and the agents judge every fix against it.
+- Read values one by one, as `data.username`. Each case has exactly the fields that its test reads.
+- Keep tests short: act, an empty line, expect.
+- Positive, negative and edge cases. Negative cases compare the exact error.
 - Web-first assertions. Never `waitForTimeout`.
 - `x.page` only as `expect(x.page).toHaveURL(...)` or `.toHaveTitle(...)`, no `x[variable]`, no HTTP calls and no built-in Playwright
   fixtures in a test. These keep generated code from running commands or reaching other sites. The
   lists are in `tools/checks.ts`, the attacks in `framework_tests/security/`.
 
-The test function must destructure its fixtures (`async ({ loginPage }) => ...`): Playwright
+The test function must destructure its fixtures (`async ({ loginPage, data }) => ...`): Playwright
 reads that text to decide what to set up.
 
-Known limitation: Playwright lists every test at `fixtures.ts`, because that is where `test()`
-is called. Running one file works; `file.ts:line` filters don't. Use `-g "test_name"`.
+Known limitation: Playwright lists every test at `cases.ts`, because that is where `test()`
+is called. Running one file works; `file.ts:line` filters don't. Use `-g "invalid login: empty password"`.
 
 ## Page objects and locators
 
@@ -71,8 +73,8 @@ is called. Running one file works; `file.ts:line` filters don't. Use `-g "test_n
 
 ## Data
 
-- `src/data/users.ts` — two customers and six personas. They are public, in the shop's README.
-- `src/data/products.ts` — the six products, in whole cents, and the discount codes.
+- `src/data/users.ts` — two customers and six personas, whose names and passwords the YAML files repeat. They are public, in the shop's README.
+- `src/data/products.ts` — the six products, in whole cents (page objects take a product by its name), and the discount codes.
 - `src/data/checkout_factory.ts` — random checkout details from Faker.
 
 ## The shop

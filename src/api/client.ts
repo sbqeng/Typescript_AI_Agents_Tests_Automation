@@ -13,8 +13,10 @@ export interface ShipTo {
   postal_code: string;
 }
 
+export type OrderAction = 'read' | 'pay' | 'ship' | 'cancel' | 'list charges of';
+
 export interface OrderOptions {
-  discountCode?: string;
+  discountCode?: string | null;
   shipTo?: ShipTo;
 }
 
@@ -90,6 +92,17 @@ export class ShopApi {
   /** POST /api/orders/{id}/cancel */
   async cancelOrder(id: number): Promise<APIResponse> {
     return this.send('POST', `/api/orders/${id}/cancel`);
+  }
+
+  /** Do one thing with an order: what a customer can do with it. */
+  async useOrder(action: OrderAction, id: number): Promise<APIResponse> {
+    return {
+      read: () => this.readOrder(id),
+      pay: () => this.payOrder(id),
+      ship: () => this.shipOrder(id),
+      cancel: () => this.cancelOrder(id),
+      'list charges of': () => this.listCharges(id),
+    }[action]();
   }
 
   private async send(method: 'GET' | 'POST', path: string, data?: object): Promise<APIResponse> {

@@ -9,7 +9,7 @@ import { ENVIRONMENT_ERROR, type TestFailure } from './test_runner';
 
 /** Errors raised by the test code itself. The site can't cause them. */
 const TEST_CODE_ERROR =
-  /is not a function|is not defined|is not a constructor|Cannot read properties of (undefined|null)|strict mode violation|SyntaxError|LocatorKeyError/;
+  /is not a function|is not defined|is not a constructor|Cannot read properties of (undefined|null)|strict mode violation|SyntaxError|LocatorKeyError|data has no field/;
 
 /** Signs of a network, browser or site-loading problem. */
 const ENVIRONMENT_EVIDENCE = new RegExp(

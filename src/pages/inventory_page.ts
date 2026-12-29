@@ -1,6 +1,8 @@
 import type { Locator } from '@playwright/test';
-import type { Product } from '../data/products';
+import { randomCheckoutInfo } from '../data/checkout_factory';
+import { productNamed, type ProductName } from '../data/products';
 import { BasePage } from './base_page';
+import type { CheckoutOverviewPage } from './checkout_overview_page';
 import { ProductPage } from './product_page';
 import { SiteHeader } from './site_header';
 
@@ -42,12 +44,12 @@ export class InventoryPage extends BasePage {
     return this.locator('recommendations').getByRole('link');
   }
 
-  addToCartButton(product: Product): Locator {
-    return this.locator('add_to_cart_button', { id: product.id });
+  addToCartButton(product: ProductName): Locator {
+    return this.locator('add_to_cart_button', { id: productNamed(product).id });
   }
 
-  removeButton(product: Product): Locator {
-    return this.locator('remove_button', { id: product.id });
+  removeButton(product: ProductName): Locator {
+    return this.locator('remove_button', { id: productNamed(product).id });
   }
 
   /** Go straight to this screen's address. */
@@ -74,17 +76,25 @@ export class InventoryPage extends BasePage {
   }
 
   /** Add one sheet of each product to the cart. */
-  async addToCart(...products: Product[]): Promise<void> {
+  async addToCart(...products: ProductName[]): Promise<void> {
     for (const product of products) await this.addToCartButton(product).click();
   }
 
   /** Take each product out of the cart. */
-  async removeFromCart(...products: Product[]): Promise<void> {
+  async removeFromCart(...products: ProductName[]): Promise<void> {
     for (const product of products) await this.removeButton(product).click();
   }
 
-  async openProduct(product: Product): Promise<ProductPage> {
-    await this.locator('item_name', { id: product.id }).click();
+  /** Put one sheet of each product in the cart and go to the checkout overview, with random delivery details. */
+  async goToOverview(...products: ProductName[]): Promise<CheckoutOverviewPage> {
+    await this.addToCart(...products);
+    const infoPage = await (await this.header.goToCart()).goToCheckout();
+    await infoPage.fillInfo(randomCheckoutInfo());
+    return infoPage.continueToOverview();
+  }
+
+  async openProduct(product: ProductName): Promise<ProductPage> {
+    await this.locator('item_name', { id: productNamed(product).id }).click();
     return new ProductPage(this.page);
   }
 }

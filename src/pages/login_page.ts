@@ -1,5 +1,7 @@
 import type { Locator } from '@playwright/test';
 import { BasePage } from './base_page';
+// Circular with inventory_page: safe, because InventoryPage is only used inside a method.
+import { InventoryPage } from './inventory_page';
 import { SiteHeader } from './site_header';
 
 export class LoginPage extends BasePage {
@@ -30,11 +32,12 @@ export class LoginPage extends BasePage {
     await this.goto('/');
   }
 
-  /** Fill credentials and submit the login form. */
-  async login(username: string, password: string): Promise<void> {
+  /** Fill credentials and submit the login form. The page it returns is shown only when they are right. */
+  async login(username: string, password: string): Promise<InventoryPage> {
     await this.usernameInput.fill(username);
     await this.passwordInput.fill(password);
     await this.loginButton.click();
+    return new InventoryPage(this.page);
   }
 
   /** Click a name in the list of test accounts, which fills the form. */

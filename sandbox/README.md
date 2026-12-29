@@ -78,7 +78,7 @@ command, after reading the test.
 For one command only:
 
 ```bash
-SANDBOX=docker npm run debug -- test_logout_returns_to_login_page
+SANDBOX=docker npm run debug -- "logout returns to the login page"
 ```
 
 The setting goes **before** the command:
@@ -135,7 +135,7 @@ your machine instead.
 | Command | What it does |
 |:---|:---|
 | `npm test`, `npm run test:e2e`, ... | With `SANDBOX=docker`, run in the sandbox. They take a file or folder, and `--grep` |
-| `npm run sandbox` | Runs the whole suite in the sandbox, whatever the setting. Also takes a folder or file, and a test name: `npm run sandbox -- tests/e2e test_logout` |
+| `npm run sandbox` | Runs the whole suite in the sandbox, whatever the setting. Also takes a folder or file, and a test name: `npm run sandbox -- tests/e2e logout` |
 | `npm run test:sandbox` | Runs harmless attacks on this machine, where they work, then in the sandbox, which must stop them |
 
 ## Test a site that is online

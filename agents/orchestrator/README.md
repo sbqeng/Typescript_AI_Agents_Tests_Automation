@@ -30,7 +30,7 @@ mindmap
       npm run debug: fix a test
     Agents answer
       Planner: the plan
-      Executor: the test file
+      Executor: steps and YAML values
       Debugger: the cause and a fix
       Verifier: is a claim true
     Code acts
@@ -80,7 +80,7 @@ flowchart LR
 | [write_flow.ts](write_flow.ts) | `npm run agent`: order, retries, decisions |
 | [debug_flow.ts](debug_flow.ts) | `npm run debug`: order, retries, decisions |
 | [../../config.ts](../../config.ts) | Models and limits |
-| [../../tools/checks.ts](../../tools/checks.ts) | Checks of every test file |
+| [../../tools/checks.ts](../../tools/checks.ts) | Checks of every test, its steps and its values |
 | [../../tools/claims.ts](../../tools/claims.ts) | Code checks of what the debugger claims |
 | [../../agent.ts](../../agent.ts) | The command line: reads options, prints the result |
 
@@ -93,13 +93,13 @@ flowchart LR
 npm run agent -- "add one negative test: checkout without a postal code shows 'Error: Postal Code is required'"
 
 # Is this test broken or flaky? Show a fix, but don't save it
-npm run debug -- test_badge_counts_added_items --runs 5
+npm run debug -- "invalid login" --runs 5
 
 # The same, and save a fix that passes every run
-npm run debug -- test_badge_counts_added_items --runs 5 --fix
+npm run debug -- "invalid login" --runs 5 --fix
 
 # One case only
-npm run debug -- "test_invalid_login_shows_error[empty_password]"
+npm run debug -- "invalid login: empty password"
 
 # The latest run folder
 ls -t runs/ | head -1
@@ -151,7 +151,7 @@ npm run agent -- "your goal"
 ```text
    0s  [orchestrator]  planner=claude-code:sonnet  executor=…  debugger=…  verifier=…
    0s  [planner]       writing the test plan (attempt 1/2)
-  13s  [planner]       tests/e2e/test_login.ts › TestLogin: 1 test(s), 1 case(s)
+  13s  [planner]       tests/e2e/test_login.ts: 1 test(s), 1 case(s)
   13s  [executor]      writing tests/e2e/test_login.ts (attempt 1/3)
   29s  [checks]        conventions, plan and types OK
   29s  [playwright]    running tests/e2e/test_login.ts
@@ -164,7 +164,7 @@ npm run agent -- "your goal"
 | `[planner]`, `[executor]`, `[debugger]`, `[verifier]` | An agent answering | Yes, one call per line that starts work |
 | `[checks]`, `[playwright]`, `[orchestrator]` | Code | No |
 
-Ctrl+C stops the run at any moment, and the test file is put back as it was.
+Ctrl+C stops the run at any moment, and both files are put back as they were.
 
 **4. Read the status.**
 
@@ -180,11 +180,11 @@ Ctrl+C stops the run at any moment, and the test file is put back as it was.
 | ❌ `failed` | Still failing after 3 debug rounds | Read `debugger-N.md` and `verifier-N.json` |
 
 **5. Review the test.** The checks prove the test follows the rules and passes. They don't prove
-it checks the right thing. Read its `doc(...)` rule and its assertions. If you see this, decide
+it checks the right thing. Read its `# Rule:` line and its assertions. If you see this, decide
 yourself whether the new value is right:
 
 ```text
-⚠ Expected values or case data changed. Confirm that the new ones are right, not just what the site does:
+⚠ Expected values or other data changed. Confirm that the new ones are right, not just what the site does:
 ```
 
 **6. Read the run folder** when something went wrong. See [the run folder](#the-run-folder) below.
@@ -200,7 +200,7 @@ what the orchestrator did with it.
 flowchart LR
     P["plan-1.json<br/>🧠 the plan"] --> E["executor-1.md<br/>✍️ the answer"]
     E --> EP["executor-1-problems.txt<br/>🔍 why it was refused"]
-    E --> V["version-1.ts<br/>▶️ what was run"]
+    E --> V["version-1.ts + .yaml<br/>▶️ what was run"]
     V --> R["report-1.json<br/>Playwright's report"]
     R --> D["debugger-1.md<br/>🔧 the diagnosis"]
     D --> VF["verifier-1.json<br/>⚖️ the claim and the verdict"]
@@ -244,7 +244,7 @@ flowchart TD
 **1. Run it without `--fix` first.**
 
 ```bash
-npm run debug -- test_name --runs 5
+npm run debug -- "test name" --runs 5
 ```
 
 **2. Choose `--runs`.** The default of 5 catches a test that fails often. For a rare failure, use
@@ -451,7 +451,7 @@ export const ReviewSchema = z.object({
 after the test passes:
 
 ```ts
-const review = await runReviewer({ root, model: models.reviewer, goal, code });
+const review = await runReviewer({ root, model: models.reviewer, goal, files });
 count(review.usage);
 log.save('review.json', review.result ?? { unreadable: review.answer });
 ```

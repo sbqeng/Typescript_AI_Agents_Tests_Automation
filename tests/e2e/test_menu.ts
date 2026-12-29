@@ -1,55 +1,37 @@
-import { doc, expect, param, parametrize, test } from '../fixtures';
-import { LAPIS, OBSIDIAN } from '../../src/data/products';
+import { expect, testsFrom } from '../cases';
 
-/** The side menu. */
-test.describe('TestMenu', { tag: '@e2e' }, () => {
-  parametrize('test_menu_closes_with_the_keyboard', [param({ open: 'true', closed: 'false' }, 'escape')], {
-    annotation: doc('The menu opens with its button and closes with Escape, and tells assistive technology so.'),
-  }, ({ open, closed }) => async ({ loggedInInventoryPage: { header } }) => {
-    await test.step('1. Open the menu', async () => {
-      await header.openMenu();
-      await expect(header.menu).toBeVisible();
-      await expect(header.menuButton).toHaveAttribute('aria-expanded', open);
-    });
-    await test.step('2. Press Escape and expect it to close', async () => {
-      await header.closeMenuWithKeyboard();
-      await expect(header.menuButton).toHaveAttribute('aria-expanded', closed);
-    });
-  });
+const test = testsFrom('e2e/menu.yaml');
 
-  parametrize('test_about_lists_the_personas', [
-    param({ heading: 'About Mosaic Market', personas: ['standard', 'locked', 'problem', 'slow', 'error', 'visual'] }, 'all_six'),
-  ], {
-    annotation: doc('The about page names every persona.'),
-  }, ({ heading, personas }) => async ({ loggedInInventoryPage }) => {
-    const aboutPage = await test.step('1. Open About', async () => loggedInInventoryPage.header.goToAbout());
-    await test.step('2. Expect the personas', async () => {
-      await expect(aboutPage.heading).toHaveText(heading);
-      await expect(aboutPage.personas).toHaveText(personas);
-    });
-  });
+test('the menu closes with the keyboard', async ({ loggedInInventoryPage, data }) => {
+  const { header } = loggedInInventoryPage;
+  await header.openMenu();
+  await expect(header.menu).toBeVisible();
+  await expect(header.menuButton).toHaveAttribute('aria-expanded', data.open);
 
-  parametrize('test_reset_empties_the_cart', [param({ toast: 'App state reset: your cart is empty.' }, 'two_products')], {
-    annotation: doc('Reset app state empties the cart and says so.'),
-  }, ({ toast }) => async ({ loggedInInventoryPage }) => {
-    await test.step('1. Fill the cart and reset', async () => {
-      await loggedInInventoryPage.addToCart(LAPIS, OBSIDIAN);
-      await loggedInInventoryPage.header.resetAppState();
-    });
-    await test.step('2. Expect the message and an empty cart', async () => {
-      await expect(loggedInInventoryPage.header.toast).toHaveText(toast);
-      await expect(loggedInInventoryPage.header.cartBadge).toHaveText('0');
-      await expect(loggedInInventoryPage.addToCartButton(LAPIS)).toBeVisible();
-    });
-  });
+  await header.closeMenuWithKeyboard();
 
-  parametrize('test_all_patterns_leads_to_the_inventory', [param({ count: 6 }, 'from_the_cart')], {
-    annotation: doc('All patterns in the menu leads from another screen to the inventory.'),
-  }, ({ count }) => async ({ loggedInInventoryPage }) => {
-    const inventoryPage = await test.step('1. Open the cart, then choose All patterns', async () =>
-      (await loggedInInventoryPage.header.goToCart()).header.goToInventory());
-    await test.step(`2. Expect ${count} patterns`, async () => {
-      await expect(inventoryPage.itemNames).toHaveCount(count);
-    });
-  });
+  await expect(header.menuButton).toHaveAttribute('aria-expanded', data.closed);
+});
+
+test('about lists the personas', async ({ loggedInInventoryPage, data }) => {
+  const aboutPage = await loggedInInventoryPage.header.goToAbout();
+
+  await expect(aboutPage.heading).toHaveText(data.heading);
+  await expect(aboutPage.personas).toHaveText(data.personas);
+});
+
+test('reset empties the cart', async ({ loggedInInventoryPage, data }) => {
+  await loggedInInventoryPage.addToCart(...data.products);
+  await loggedInInventoryPage.header.resetAppState();
+
+  await expect(loggedInInventoryPage.header.toast).toHaveText(data.toast);
+  await expect(loggedInInventoryPage.header.cartBadge).toHaveText(data.badge);
+  await expect(loggedInInventoryPage.addToCartButton(data.products[0])).toBeVisible();
+});
+
+test('all patterns leads to the inventory', async ({ loggedInInventoryPage, data }) => {
+  const cartPage = await loggedInInventoryPage.header.goToCart();
+  const inventoryPage = await cartPage.header.goToInventory();
+
+  await expect(inventoryPage.itemNames).toHaveCount(data.count);
 });

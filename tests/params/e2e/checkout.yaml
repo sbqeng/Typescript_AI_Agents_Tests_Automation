@@ -1,0 +1,32 @@
+# Rule: The overview adds up the prices and the discount, and the order appears as paid, with that total, in My orders.
+a full purchase:
+  one product: { products: [Lapis Hexagon], code: '', itemTotal: $14.50, total: $14.50 }
+  three products: { products: [Lapis Hexagon, Terracotta Square, Marble Arabesque], code: '', itemTotal: $49.20, total: $49.20 }
+  with mosaic10: { products: [Marble Arabesque], code: MOSAIC10, itemTotal: $24.90, total: $22.41 }
+  with tile25, half a cent: { products: [Saffron Penny Round], code: TILE25, itemTotal: $11.90, total: $8.92 }
+
+# Rule: After an order the shop says "Thank you for your order!".
+the shop thanks the shopper:
+  product: Lapis Hexagon
+  heading: Thank you for your order!
+
+# Rule: Cancel on the overview leads back to the cart, which keeps its products.
+cancel returns to the cart:
+  products: [Lapis Hexagon, Marble Arabesque]
+
+# Rule: Negative: a blank field shows its error and keeps the shopper on this step.
+a missing required field blocks the checkout:
+  first name: { firstName: '', lastName: Tiler, postalCode: '10115', message: First name is required }
+  last name: { firstName: Anna, lastName: '', postalCode: '10115', message: Last name is required }
+  postal code: { firstName: Anna, lastName: Tiler, postalCode: '', message: Postal code is required }
+  all empty: { firstName: '', lastName: '', postalCode: '', message: First name is required }
+  only spaces: { firstName: Anna, lastName: '   ', postalCode: '10115', message: Last name is required }
+
+# Rule: Negative: an unknown code shows an error and leaves the total as it was.
+an unknown discount code is explained:
+  made up: { product: Lapis Hexagon, code: FREESTUFF, message: FREESTUFF is not a discount code we know, total: $14.50 }
+  space inside: { product: Lapis Hexagon, code: TILE 25, message: TILE 25 is not a discount code we know, total: $14.50 }
+
+# Rule: Negative: the address of the checkout leads to the cart when the cart is empty.
+the checkout needs a cart:
+  message: Your cart is empty.
