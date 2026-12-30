@@ -1,0 +1,12 @@
+{
+  "cart_badge": "cart-count",
+  "cart_link": "cart-link",
+  "menu_button": "menu-button",
+  "all_patterns_link": "menu-all-items",
+  "orders_link": "menu-orders",
+  "about_link": "menu-about",
+  "reset_button": "menu-reset",
+  "logout_button": "menu-logout",
+  "toast": "toast",
+  "undo_button": "undo"
+}

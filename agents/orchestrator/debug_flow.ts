@@ -1,14 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import type { LanguageModelUsage } from 'ai';
 import { LIMITS } from '../../config';
-import { checkConventions, checkNotWeakened, checkOnlyChanges, checkTypes, expectationChanges, outlineTests, type Tier } from '../../tools/checks';
-import { lineDiff } from '../../tools/diff';
+import { checkConventions, checkNotWeakened, checkOnlyChanges, checkTypes, expectationChanges, outlineTests } from '../../tools/checks';
 import { listTestFiles } from '../../tools/source_index';
+import { filesDiff, movedTo, paramsPath, readTestFiles, removeTestFiles, writeTestFiles, type TestFiles } from '../../tools/test_files';
 import { environmentMessage, isEnvironmentFailure, runPlaywright, type TestFailure, type TestRun } from '../../tools/test_runner';
 import { runDebugger } from '../debugger';
-import { runFixExecutor } from '../executor';
+import { runFixExecutor, type Attempt } from '../executor';
 import type { OrchestratorInput } from './write_flow';
 import { runFixPlanner } from '../planner';
 import { makeJudge } from './decide';
@@ -42,7 +41,7 @@ export interface CaseResult {
 }
 
 export interface DebugInput extends Omit<OrchestratorInput, 'goal'> {
-  /** `test_name`, or `test_name[case_id]` for one case. */
+  /** The name of a test, e.g. 'invalid login', or 'invalid login: empty password' for one case. */
   test: string;
   runs: number;
   /** Save a fix that passes every run. Otherwise it is only shown. */
@@ -51,24 +50,23 @@ export interface DebugInput extends Omit<OrchestratorInput, 'goal'> {
 
 export interface TestTarget {
   file: string;
-  describe: string;
   name: string;
   caseId?: string;
 }
 
-/** Find an existing test by name. Throws when there is none, or more than one. */
+/** Every test in tests/, with its file. */
+export const allTests = (root: string): { file: string; name: string; cases?: string[] }[] =>
+  listTestFiles(root).flatMap((file) => outlineTests(readTestFiles(root, file)!).map((t) => ({ file, ...t })));
+
+/** Find an existing test by its name, or 'name: case'. Throws when there is none, or more than one. */
 export function findTest(root: string, test: string): TestTarget {
-  const match = test.trim().match(/^(test_[a-z0-9_]+)(?:\[(.+)\])?$/);
-  if (!match) throw new Error(`"${test}" is not a test name. Use e.g. test_login or test_login[case_id].`);
-  const [, name, caseId] = match;
-  const found = listTestFiles(root).flatMap((file) =>
-    outlineTests(fs.readFileSync(path.join(root, file), 'utf8'))
-      .tests.filter((t) => t.name === name)
-      .map((t) => ({ file, describe: t.describe, name, caseId })),
-  );
-  if (found.length === 0) throw new Error(`There is no test called ${name} in tests/.`);
-  if (found.length > 1) throw new Error(`${name} exists in more than one place: ${found.map((f) => f.file).join(', ')}`);
-  return found[0];
+  const [name, caseId] = test.trim().split(/:\s+(.*)/, 2);
+  const found = allTests(root).filter((t) => t.name === name);
+  if (found.length === 0) throw new Error(`There is no test called "${name}" in tests/. Use its name, or "name: case" for one case.`);
+  if (found.length > 1) throw new Error(`"${name}" exists in more than one place: ${found.map((f) => f.file).join(', ')}`);
+  const [{ file, cases }] = found;
+  if (caseId && !cases?.includes(caseId)) throw new Error(`"${name}" has no case "${caseId}". ${cases ? `It has: ${cases.join(', ')}` : 'It has one case.'}`);
+  return { file, name, caseId };
 }
 
 const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -92,16 +90,16 @@ const distinct = (failures: TestFailure[]): TestFailure[] => [
  * Orchestrator for `npm run debug`: run the test N times → debugger → planner → checks → run
  * N times. The executor writes the change only when the debugger's file can't be used as it is. Its role and rules are at the top of decide.ts.
  *
- * Candidate fixes run in a temporary file next to the test, so the real file is only written at
+ * Candidate fixes run in temporary files next to the test's own, so the real ones are only written at
  * the end, with `save`.
  */
 export async function debugTest({ root, test, runs, save, models, log, runTests = runPlaywright }: DebugInput): Promise<DebugOutcome> {
   const target = findTest(root, test);
   const { file, name } = target;
-  const tier = file.split('/')[1] as Tier;
-  const original = fs.readFileSync(path.join(root, file), 'utf8');
+  const original = readTestFiles(root, file)!;
   const temporary = path.posix.join(path.posix.dirname(file), `test_debug_${randomBytes(4).toString('hex')}.ts`);
-  const grep = `${escapeRegex(name)}\\[${target.caseId ? escapeRegex(`${target.caseId}]`) : ''}`;
+  // Playwright matches 'e2e/test_login.ts invalid login: empty password @e2e'.
+  const grep = `\\.ts ${escapeRegex(name)}${target.caseId ? `: ${escapeRegex(target.caseId)} @` : '(: .+)? @'}`;
 
   const tokens = { input: 0, output: 0 };
   const count = (usage: LanguageModelUsage | undefined): void => {
@@ -127,12 +125,16 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
   /** A failure that is not the test's own: the browser, the network, or a file that did not load. */
   const outsideProblem = (result: TestRun): string | undefined => {
     if (isEnvironmentFailure(result)) return environmentMessage(result);
-    const other = result.failures.find((f) => !f.title.includes(name));
+    const other = result.failures.find((f) => f.title !== name && !f.title.startsWith(`${name}: `));
     return other && `${other.title}: ${other.error.split('\n')[0]}`;
   };
 
   // 1. Reproduce, with the test unchanged
-  log.save('original.ts', original);
+  const saveFiles = (label: string, files: TestFiles): void => {
+    log.save(`${label}.ts`, files.code);
+    log.save(`${label}.yaml`, files.params);
+  };
+  saveFiles('original', original);
   const first = await run(file);
   if (first.failures.length === 0) return finish('healthy', `${test} passed every run (${first.passed} of ${first.passed})`);
   const problem = outsideProblem(first);
@@ -142,12 +144,12 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
 
   const judge = makeJudge({ root, model: models.verifier, log, count });
   const facts = [
-    `The test under investigation is ${target.describe} › ${name}.`,
+    `The test under investigation is '${name}' in ${file}.`,
     `It ran ${runs} times in a row, unchanged:\n${describeCases(cases)}`,
   ];
-  const evidence = { file, code: original, failures: distinct(first.failures), context: facts.join('\n\n') };
+  const evidence = { file, files: original, failures: distinct(first.failures), context: facts.join('\n\n') };
 
-  const removeTemporary = (): void => fs.rmSync(path.join(root, temporary), { force: true });
+  const removeTemporary = (): void => removeTestFiles(root, temporary);
   process.once('exit', removeTemporary);
   try {
     let problems: string[] = [];
@@ -158,13 +160,13 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
         root,
         model: models.debugger,
         file,
-        code: original,
+        files: original,
         failures: evidence.failures,
         problems,
         context: [
           ...facts,
-          'Change nothing else in the file. Its rule is in its doc(...) text and name. A flaky case usually means a missing wait or an unstable value.',
-          'If the cause is in src/ and not in this file, answer TEST_DEFECT, say so in ROOT_CAUSE and CHANGE, and give no code block.',
+          'Change nothing else in its two files. Its rule is its name and its # Rule: comment, which stays as it is. A flaky case usually means a missing wait or an unstable value.',
+          'If the cause is in src/ and not in these files, answer TEST_DEFECT, say so in ROOT_CAUSE and CHANGE, and give no code block.',
         ].join('\n\n'),
       });
       count(diagnosis.usage);
@@ -176,7 +178,7 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
         continue;
       }
       log.step('debugger', `${triage.category}: ${triage.rootCause}`);
-      if (triage.category !== 'TEST_DEFECT' || !triage.code) {
+      if (triage.category !== 'TEST_DEFECT' || !triage.fix) {
         // Each of these ends the run without a fix, so the orchestrator checks it first.
         const decision = await judge.verdict(triage, evidence);
         if (!decision.accepted) {
@@ -192,8 +194,8 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
       // 3. Planner: does the fix respect the test's rule? If so, what exactly should change?
       log.step('planner', 'reviewing the proposed fix');
       const review = await runFixPlanner({
-        root, model: models.planner, file, test: name, code: original, triage, runs: describeCases(cases),
-        diff: lineDiff(original, triage.code),
+        root, model: models.planner, file, test: name, files: original, triage, runs: describeCases(cases),
+        diff: filesDiff(file, original, triage.fix),
       });
       count(review.usage);
       log.save(`fix-plan-${round}.json`, review.plan ?? { unreadable: review.answer ?? '(no answer)' });
@@ -204,35 +206,36 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
       }
       log.step('planner', `approved: ${review.plan.reason}`);
 
-      // 4. The debugger's own file, when the planner approved it unchanged and it passes the checks.
+      // 4. The debugger's own files, when the planner approved it unchanged and they pass the checks.
       //    Otherwise the executor writes the change, until the checks pass.
-      const check = (code: string): string[] => {
+      const check = (files: TestFiles): string[] => {
+        const same = files.code.trim() === original.code.trim() && files.params.trim() === original.params.trim();
         const found = [
-          ...(code.trim() === original.trim() ? ['the file is unchanged'] : []),
-          ...checkConventions(code, tier),
-          ...checkNotWeakened(original, code),
-          ...checkOnlyChanges(original, code, name),
-          ...checkTypes(root, file, code),
+          ...(same ? ['the files are unchanged'] : []),
+          ...checkConventions(files, file),
+          ...checkNotWeakened(original, files),
+          ...checkOnlyChanges(original, files, name),
+          ...checkTypes(root, file, files.code),
         ];
         log.step('checks', found.length ? `${found.length} problem(s), first: ${found[0]}` : 'rules, types and "only this test changed" OK');
         return found;
       };
-      let fixed: string | undefined;
-      let previous: { code: string; problems: string[] } | undefined;
+      let fixed: TestFiles | undefined;
+      let previous: Attempt | undefined;
       if (review.plan.asProposed) {
-        const found = check(triage.code);
-        if (found.length === 0) fixed = triage.code;
-        else previous = { code: triage.code, problems: found };
+        const found = check(triage.fix);
+        if (found.length === 0) fixed = triage.fix;
+        else previous = { files: triage.fix, problems: found };
       }
       for (let attempt = 1; attempt <= LIMITS.fixWriteAttempts && !fixed; attempt += 1) {
         log.step('executor', `writing the fix (attempt ${attempt}/${LIMITS.fixWriteAttempts})`);
-        const written = await runFixExecutor({ root, model: models.executor, file, code: original, plan: review.plan, previous });
+        const written = await runFixExecutor({ root, model: models.executor, file, files: original, plan: review.plan, previous });
         count(written.usage);
         log.save(`executor-${round}-${attempt}.md`, written.answer);
-        const { code } = written;
-        const found = code ? check(code) : ['the answer has no complete ```ts code block'];
-        if (found.length === 0) fixed = code;
-        else previous = { code: code ?? '', problems: found };
+        const { files } = written;
+        const found = files ? check(files) : ['the answer has no complete ```ts or ```yaml code block'];
+        if (found.length === 0) fixed = files;
+        else previous = { files, problems: found };
       }
       if (!fixed) {
         problems = [`the fix did not pass the checks: ${previous?.problems.slice(0, 5).join('; ')}`];
@@ -240,10 +243,10 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
       }
 
       // 5. Prove it, with the same number of runs
-      fs.writeFileSync(path.join(root, temporary), fixed);
-      log.save(`version-${round}.ts`, fixed);
+      writeTestFiles(root, temporary, movedTo(file, temporary, fixed));
+      saveFiles(`version-${round}`, fixed);
       const result = await run(temporary);
-      const diff = lineDiff(original, fixed);
+      const diff = filesDiff(file, original, fixed);
       if (result.failures.length > 0) {
         const outside = outsideProblem(result);
         if (outside) return finish('environment', outside);
@@ -253,16 +256,18 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
         continue;
       }
 
-      log.save('proposal.ts', fixed);
+      saveFiles('proposal', fixed);
       log.save('proposal.diff', diff);
       const details = { diff, expectationChanges: expectationChanges(original, fixed) };
       const proof = `the fix passed every run (${result.passed} of ${result.passed})`;
-      if (!save) return finish('proposed', `${proof}; ${file} was not changed`, details);
-      if (fs.readFileSync(path.join(root, file), 'utf8') !== original) {
-        return finish('proposed', `${proof}, but ${file} was edited in the meantime, so it was not saved`, details);
+      if (!save) return finish('proposed', `${proof}; ${file} and ${paramsPath(file)} were not changed`, details);
+      const current = readTestFiles(root, file);
+      if (current?.code !== original.code || current.params !== original.params) {
+        return finish('proposed', `${proof}, but ${file} or ${paramsPath(file)} was edited in the meantime, so it was not saved`, details);
       }
-      fs.writeFileSync(path.join(root, file), fixed);
-      return finish('fixed', `${proof} and is saved in ${file}`, details);
+      writeTestFiles(root, file, fixed);
+      const changed = [...(fixed.code === original.code ? [] : [file]), ...(fixed.params === original.params ? [] : [paramsPath(file)])];
+      return finish('fixed', `${proof} and is saved in ${changed.join(' and ')}`, details);
     }
     return finish('not_fixed', `no fix or confirmed cause in ${LIMITS.debugAttempts} rounds; last problem: ${problems[0].split('\n')[0]}`);
   } finally {

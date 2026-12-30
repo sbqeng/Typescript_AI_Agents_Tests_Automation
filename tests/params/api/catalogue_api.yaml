@@ -1,0 +1,21 @@
+# Rule: The health check says that the shop is up.
+the shop is up:
+  status: ok
+
+# Rule: Every pattern is listed once, in order, with its number, name, price in cents, description and picture.
+products match the catalogue:
+  Lapis Hexagon: { id: 1, name: Lapis Hexagon, price: 1450 }
+  Terracotta Square: { id: 2, name: Terracotta Square, price: 980 }
+  Verdigris Fish Scale: { id: 3, name: Verdigris Fish Scale, price: 1620 }
+  Marble Arabesque: { id: 4, name: Marble Arabesque, price: 2490 }
+  Saffron Penny Round: { id: 5, name: Saffron Penny Round, price: 1190 }
+  Obsidian Chevron: { id: 6, name: Obsidian Chevron, price: 1880 }
+
+# Rule: The shop recommends three different patterns, all from its catalogue.
+recommendations are known products:
+  count: 3
+  known: [1, 2, 3, 4, 5, 6]
+
+# Rule: Recommendations answer within 0.8 seconds, the time that the shop's own tests allow.
+recommendations respond quickly:
+  budgetMs: 800

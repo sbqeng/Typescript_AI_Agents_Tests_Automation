@@ -1,9 +1,9 @@
-# SauceDemo test suite and test-writing agents
+# Mosaic Market test suite and test-writing agents
 
 TypeScript + Playwright Test. Two parts:
 
 - **The suite** — `src/` (page objects, locators, utils, data, API client) and `tests/`, for
-  `https://www.saucedemo.com`.
+  [Mosaic Market](https://github.com/mosaic-market/mosaic-market.github.io), started locally by `shop/`.
 - **The agents** — `agent.ts`, `agents/`, `tools/`, `skills/`, `config.ts`: a
   planner, an executor, a debugger and a verifier, run by an orchestrator (`agents/orchestrator/`:
   `write_flow.ts` for `npm run agent`, `debug_flow.ts` for `npm run debug`, `decide.ts` for its role
@@ -20,21 +20,17 @@ npm test                    # all tests (uses the installed Google Chrome)
 npm run test:unit           # no browser; also test:api, test:e2e
 npm run typecheck
 npm run test:framework      # tests of the agents themselves (mock models, no usage)
-npm run shop:install        # download Mosaic Market, the next target, once; npm run shop opens it
-npm run parity              # every legacy pytest id has a TypeScript twin
+npm run shop:install        # download the shop, once; npm run shop opens it
 npm run agent -- "goal"     # run the agents on your Claude subscription; --local for Ollama
-npm run debug -- test_name  # run a test 5 times, diagnose it, propose a fix; --fix saves it
+npm run debug -- "name"     # run a test 5 times, diagnose it, propose a fix; --fix saves it
 ```
 
 ## Test levels
 
-Each `test.describe` has exactly one tag, matching its folder:
+The folder gives each test its tag:
 
 - **`@unit`** (`tests/unit/`) — our own pure logic. No browser or network.
-- **`@api`** (`tests/api/`) — HTTP contract tests. SauceDemo has no REST API; its only real
-  backend calls are telemetry to `events.backtrace.io`. The live app sends the placeholder
-  credentials `UNIVERSE`/`TOKEN`, and Backtrace rejects them with 401, which these tests pin.
-  They call the real third party on purpose, so a connection error is an environment issue.
+- **`@api`** (`tests/api/`) — the shop's HTTP API, through `ShopApi` (`src/api/client.ts`).
 - **`@e2e`** (`tests/e2e/`) — UI tests, from one interaction to a full purchase.
 
 ## Test design standard
@@ -43,46 +39,47 @@ The full rules are in `skills/test-design-standard/SKILL.md`, which the agents a
 `tools/checks.ts` enforces them, and `framework_tests/checks.test.ts` runs those checks on the
 whole suite, so a hand-written test that breaks a rule fails there too. The main ones:
 
-- Declare tests with `parametrize(name, cases, details, body)` from `tests/fixtures.ts`. No
-  loops around tests and no direct `test(...)` calls. Cases are `param(values, 'id')`;
-  `product(a, b)` combines two lists, like stacked `@pytest.mark.parametrize`.
-- What a describe block covers goes in a `/** */` comment above it. The rule a test verifies
-  goes in `annotation: doc('...')`, which Allure shows as the description.
-- No `if`/`else` or `switch` in a test body. Put that logic in a page-object method or a helper
-  function above the describe block.
-- Numbered steps: `test.step('1. ...')`, restarting at 1 in each test.
-- Positive, negative and edge cases. Negative cases assert the exact error.
+- A test is always two files: the steps in `tests/<level>/test_<x>.ts`, the values in
+  `tests/params/<level>/<x>.yaml`. Never put both in one file.
+- `const test = testsFrom('e2e/login.yaml')` (`tests/cases.ts`), then `test.each('name', ...)` for several
+  cases, or `test('name', ...)` for one. The name is the same in both files, in plain words.
+- No loops, `if`, `switch`, interfaces, types, constants or helper functions in a test file. Put logic in
+  a page-object method or in `src/`. No `parametrize`, `doc` or `test.step`.
+- One comment above each name in the YAML file: `# Rule: ` and what the test proves. Allure shows it as the
+  description, and the agents judge every fix against it.
+- Read values one by one, as `data.username`. Each case has exactly the fields that its test reads.
+- Keep tests short: act, an empty line, expect.
+- Positive, negative and edge cases. Negative cases compare the exact error.
 - Web-first assertions. Never `waitForTimeout`.
 - `x.page` only as `expect(x.page).toHaveURL(...)` or `.toHaveTitle(...)`, no `x[variable]`, no HTTP calls and no built-in Playwright
   fixtures in a test. These keep generated code from running commands or reaching other sites. The
   lists are in `tools/checks.ts`, the attacks in `framework_tests/security/`.
 
-The test function must destructure its fixtures (`async ({ loginPage }) => ...`): Playwright
+The test function must destructure its fixtures (`async ({ loginPage, data }) => ...`): Playwright
 reads that text to decide what to set up.
 
-Known limitation: Playwright lists every test at `fixtures.ts`, because that is where `test()`
-is called. Running one file works; `file.ts:line` filters don't. Use `-g "test_name"`.
+Known limitation: Playwright lists every test at `cases.ts`, because that is where `test()`
+is called. Running one file works; `file.ts:line` filters don't. Use `-g "invalid login: empty password"`.
 
 ## Page objects and locators
 
 - One class per screen in `src/pages/`. Tests get page objects from fixtures or from navigation
-  methods (`await inventory.goToCart()`), never with `new`.
-- `data-test` values live in `src/locators/<page>.json`. The file is found from the class name
-  (`LoginPage` → `login_page.json`), and the getter is the camelCase form of the key
-  (`username_input` → `usernameInput`). Placeholders: `this.locator('remove_button', { slug })`.
-- SauceDemo uses `data-test`, not Playwright's default `data-testid`, so don't use
-  `getByTestId()`. Use `getByRole` in a page object only where no `data-test` exists (the burger
-  menu button). No XPath or raw CSS.
+  methods (`await inventory.header.goToCart()`), never with `new`.
+- `data-testid` values live in `src/locators/<page>.json`. The file is found from the class name
+  (`LoginPage` → `login_page.json`). Placeholders: `this.locator('remove_button', { id })`;
+  `this.locatorAll('item_name')` finds them all.
+- What is on every screen (cart badge, menu, toast) is in `SiteHeader`, as `header` on each page object.
+- Use `getByRole` or `getByLabel` in a page object only where no `data-testid` exists. No XPath or raw CSS.
 
 ## Data
 
-- `src/data/users.ts` — the six fixed accounts. They are public, printed on the login page.
+- `src/data/users.ts` — two customers and six personas, whose names and passwords the YAML files repeat. They are public, in the shop's README.
+- `src/data/products.ts` — the six products, in whole cents (page objects take a product by its name), and the discount codes.
 - `src/data/checkout_factory.ts` — random checkout details from Faker.
 
-## Mosaic Market, the next target
+## The shop
 
-`shop/` starts [Mosaic Market](https://github.com/mosaic-market/mosaic-market.github.io) next to the tests, one for
-each worker (`shop/README.md`). The suite still targets SauceDemo.
+`shop/` starts one Mosaic Market for each test worker (`shop/README.md`). Every test starts without orders.
 
 - Never write here why one of its tests fails or that a behaviour is unintended: no comment, document, test name or
   commit message. The shop's own rules say so, because it measures how well failures are investigated.

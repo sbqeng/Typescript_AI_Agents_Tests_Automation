@@ -1,0 +1,33 @@
+# Rule: Both forms the shop shows parse to whole cents.
+parses a shown price:
+  plain: { text: $14.50, cents: 1450 }
+  per sheet: { text: $14.50 / sheet, cents: 1450 }
+  zero: { text: $0.00, cents: 0 }
+  under ten cents: { text: $0.05, cents: 5 }
+  four digits: { text: $1234.56, cents: 123456 }
+  spaces around: { text: '  $9.80 ', cents: 980 }
+
+# Rule: Negative: any other text throws, instead of giving a wrong number that a test could accept.
+rejects other text:
+  empty: { text: '', error: Cannot parse a price from "" }
+  sign only: { text: $, error: Cannot parse a price from "$" }
+  no sign: { text: '14.50', error: Cannot parse a price from "14.50" }
+  one decimal: { text: $14.5, error: Cannot parse a price from "$14.5" }
+  thousands separator: { text: '$1,234.56', error: 'Cannot parse a price from "$1,234.56"' }
+  other unit: { text: $14.50 / box, error: Cannot parse a price from "$14.50 / box" }
+  negative: { text: $-5.00, error: Cannot parse a price from "$-5.00" }
+
+# Rule: A price always has two decimals.
+formats cents:
+  usual: { cents: 1450, text: $14.50 }
+  zero: { cents: 0, text: $0.00 }
+  under ten cents: { cents: 5, text: $0.05 }
+
+# Rule: MOSAIC10 takes off 10% and TILE25 takes off 25%. Half a cent goes to the even cent.
+takes off the percentage:
+  no code: { cents: 1450, code: null, left: 1450 }
+  mosaic10: { cents: 1450, code: MOSAIC10, left: 1305 }
+  tile25: { cents: 4980, code: TILE25, left: 3735 }
+  nothing to pay: { cents: 0, code: TILE25, left: 0 }
+  half a cent up to even: { cents: 1490, code: TILE25, left: 1118 }
+  half a cent down to even: { cents: 1190, code: TILE25, left: 892 }

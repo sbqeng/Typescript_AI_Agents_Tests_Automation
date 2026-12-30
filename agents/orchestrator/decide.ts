@@ -1,6 +1,7 @@
 import type { LanguageModel, LanguageModelUsage } from 'ai';
 import { checkVerdict } from '../../tools/claims';
 import type { RunLog } from '../../tools/run_log';
+import type { TestFiles } from '../../tools/test_files';
 import type { TestFailure } from '../../tools/test_runner';
 import type { Triage } from '../debugger';
 import { runVerifier } from '../verifier';
@@ -45,7 +46,7 @@ export interface Decision {
 /** What the verifier sees, besides the claim. */
 export interface Evidence {
   file: string;
-  code: string;
+  files: TestFiles;
   failures: TestFailure[];
   context: string;
 }
@@ -90,7 +91,7 @@ export function makeJudge({ root, model, log, count }: JudgeInput) {
     /** A fix that changes expected values or case data, which can hide a real bug. */
     async fix(triage: Triage, changes: string[], diff: string, evidence: Evidence): Promise<Decision> {
       const claim = [
-        `The Debugger fixes the test by changing expected values or case data. Its cause: ${triage.rootCause}`,
+        `The Debugger fixes the test by changing expected values or other data. Its cause: ${triage.rootCause}`,
         `The changes:\n${changes.join('\n')}`,
       ].join('\n');
       return ask(claim, evidence, diff);

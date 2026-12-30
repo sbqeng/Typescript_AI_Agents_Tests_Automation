@@ -1,7 +1,8 @@
 {
-  "item_names": "inventory-item-name",
-  "item_prices": "inventory-item-price",
+  "empty_message": "cart-empty",
+  "line": "cart-line-{id}",
+  "quantity": "qty-{id}",
+  "remove_button": "remove-{id}",
   "checkout_button": "checkout",
-  "continue_shopping_button": "continue-shopping",
-  "remove_button": "remove-{slug}"
+  "continue_shopping_button": "continue-shopping"
 }

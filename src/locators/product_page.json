@@ -1,0 +1,6 @@
+{
+  "detail": "product-detail",
+  "back_link": "back-to-products",
+  "add_to_cart_button": "add-{id}",
+  "remove_button": "remove-{id}"
+}

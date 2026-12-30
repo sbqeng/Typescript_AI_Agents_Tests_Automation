@@ -17,8 +17,7 @@ flowchart LR
     R -.->|"report, as text"| O
     R -->|"asks for a site"| P
     R -->|"uses"| M
-    P -->|"on the list"| NET(["🌐 saucedemo.com"])
-    P --x|"refused"| WEB["Any other site"]
+    P --x|"refused"| WEB["🌐 Every site<br/>on the internet"]
     R ~~~ F
 
     classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
@@ -27,7 +26,7 @@ flowchart LR
     classDef bad fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
     class O agent
     class R test
-    class P,NET,M good
+    class P,M good
     class F,WEB bad
 ```
 
@@ -79,7 +78,7 @@ command, after reading the test.
 For one command only:
 
 ```bash
-SANDBOX=docker npm run debug -- test_logout_returns_to_login_page
+SANDBOX=docker npm run debug -- "logout returns to the login page"
 ```
 
 The setting goes **before** the command:
@@ -106,12 +105,11 @@ mindmap
   root((A test in<br/>the sandbox))
     ✅ Can
       Read tests, src, node_modules
-      Open the allowed sites
-      Use its own Mosaic Market
+      Use its own shop
       Write to memory
     ⛔ Can not
       See your files or .env
-      Reach other sites
+      Reach the internet
       Change the project
       Use Docker
     ⏱️ Limits
@@ -125,7 +123,7 @@ mindmap
 |:---|:---|
 | can read | `tests/`, `src/`, `node_modules/`, `shop/`, `package.json`, `tsconfig.json`, `playwright.config.ts` |
 | can write | Only to memory, which is gone afterwards |
-| can reach | Only the sites in [allowed_sites.txt](allowed_sites.txt), and [Mosaic Market](../shop/README.md) in the container next to it |
+| can reach | Only [its shop](../shop/README.md), in the container next to it. The list of allowed sites, [allowed_sites.txt](allowed_sites.txt), is empty |
 | can't see | Your other files, `.env`, `.git`, your environment variables, Docker, your local network |
 | is limited to | 3 GB of memory, 4 processor cores, 1,024 processes, and the time limit in `config.ts` |
 
@@ -137,14 +135,14 @@ your machine instead.
 | Command | What it does |
 |:---|:---|
 | `npm test`, `npm run test:e2e`, ... | With `SANDBOX=docker`, run in the sandbox. They take a file or folder, and `--grep` |
-| `npm run sandbox` | Runs the whole suite in the sandbox, whatever the setting. Also takes a folder or file, and a test name: `npm run sandbox -- tests/e2e test_logout` |
+| `npm run sandbox` | Runs the whole suite in the sandbox, whatever the setting. Also takes a folder or file, and a test name: `npm run sandbox -- tests/e2e logout` |
 | `npm run test:sandbox` | Runs harmless attacks on this machine, where they work, then in the sandbox, which must stop them |
 
-## Test another online shop
+## Test a site that is online
 
 ```mermaid
 flowchart LR
-    A["1️⃣ allowed_sites.txt<br/><i>add the address</i>"] --> B["2️⃣ base_page.ts<br/><i>change BASE_URL</i>"] --> C["3️⃣ npm run sandbox"] --> D{"Anything refused<br/>that you need?"}
+    A["1️⃣ allowed_sites.txt<br/><i>add the address</i>"] --> B["2️⃣ tests/fixtures.ts<br/><i>change baseURL</i>"] --> C["3️⃣ npm run sandbox"] --> D{"Anything refused<br/>that you need?"}
     D -->|"yes"| A
     D -->|"no"| E(["✅ Done"])
 
@@ -156,7 +154,8 @@ flowchart LR
     class E good
 ```
 
-Change [allowed_sites.txt](allowed_sites.txt), and `BASE_URL` in `src/pages/base_page.ts`. Then run
+Not needed for Mosaic Market. For another site, add it to [allowed_sites.txt](allowed_sites.txt) and use its
+address as `baseURL` in `tests/fixtures.ts`. Then run
 `npm run sandbox`: it ends with the sites that were asked for, and which were refused. In an agent run,
 the same list is `report-N-sites.txt` in the run folder. `failed` means that the site is allowed, but
 couldn't be reached. A refused page shows as
@@ -170,8 +169,8 @@ mindmap
   root((Still possible))
     🎭 A fake pass
       Read a new test before you trust it
-    📤 Data sent to an allowed site
-      Only the project's own tests
+    📤 Data sent to a site you allow
+      None is allowed now
     🐧 A flaw in Linux or Docker
       Keep both updated
 ```
@@ -180,7 +179,7 @@ mindmap
   claim that it passed. That can't be prevented from inside the same container. It gains little: with
   the setting on, the saved test runs in the sandbox every time. Still, read a new test before you
   trust its green result.
-- **An allowed site stays reachable.** A test can send it anything that it can read, which is the
+- **An allowed site stays reachable.** None is allowed now. If you add one, a test can send it anything that it can read, which is the
   project's own tests and page objects. The proxy sees the site's name, not the content.
 - **It shares your computer's Linux kernel**, like every container. A flaw in the kernel or in Docker
   could let code out.

@@ -43,13 +43,13 @@ There are two commands:
 | Command | Job | Steps |
 |:---|:---|:---|
 | `npm run agent -- "goal"` | Write a new test | [The architecture](#2-the-architecture) |
-| `npm run debug -- test_name` | Find out why an existing test fails, and propose a fix | [Debug an existing test](#6-debug-an-existing-test) |
+| `npm run debug -- "test name"` | Find out why an existing test fails, and propose a fix | [Debug an existing test](#6-debug-an-existing-test) |
 
 A real `npm run agent` run looks like this:
 
 ```text
    0s  [planner]       writing the test plan (attempt 1/2)
-  13s  [planner]       tests/e2e/test_login.ts › TestLogin: 1 test(s), 1 case(s)
+  13s  [planner]       tests/e2e/test_login.ts: 1 test(s), 1 case(s)
   13s  [executor]      writing tests/e2e/test_login.ts (attempt 1/3)
   29s  [checks]        conventions, plan and types OK
   29s  [playwright]    running tests/e2e/test_login.ts
@@ -71,7 +71,7 @@ flowchart TD
     PC -->|"invalid, or 'missing' but exists (2 tries)"| P
     PC -->|page object lacks something| B([⛔ blocked])
     PC -->|no test may do this| N([🚫 not_allowed])
-    PC -->|OK| E["✍️ Executor<br/>writes the test file"]
+    PC -->|OK| E["✍️ Executor<br/>writes the steps<br/>and the YAML values"]
     E --> C{"🔍 Checks<br/>rules · plan · types"}
     C -->|"problems (3 tries)"| E
     C -->|OK| R{"▶️ Run with<br/>Playwright"}
@@ -147,17 +147,18 @@ with one file per command and one for its role and its decisions on claims:
 |:---|:---|:---|:---|:---|:---|
 | **File** | [planner.ts](planner.ts) | [executor.ts](executor.ts) | [debugger.ts](debugger.ts) | [verifier.ts](verifier.ts) | [write_flow.ts](orchestrator/write_flow.ts), [debug_flow.ts](orchestrator/debug_flow.ts), [decide.ts](orchestrator/decide.ts) |
 | **Uses Claude** | Yes | Yes | Yes | Yes | **No, it is code** |
-| **Gets** | Your goal, a list of existing tests | The plan, the current file, an example test | The plan, the test, Playwright's errors | Another agent's claim, the test, its errors, a diff | Everything |
-| **Gives back** | A plan as structured data | The complete test file | A cause, and a fixed file if the test is wrong | Confirmed or not, and why | The final result |
+| **Gets** | Your goal, a list of existing tests | The plan, the current files, an example test | The plan, the test, Playwright's errors | Another agent's claim, the test, its errors, a diff | Everything |
+| **Gives back** | A plan as structured data | The test file and its YAML file | A cause, and the fixed files if the test is wrong | Confirmed or not, and why | The final result |
 | **Skills** | test-design-standard, page-objects | test-design-standard, page-objects | triage-failure, test-design-standard, page-objects | triage-failure, test-design-standard, page-objects | – |
 | **Can read files** | `src/`, `tests/` | No, it gets what it needs | `src/`, `tests/` | `src/`, `tests/` | All |
-| **Can write files** | No | No | No | No | **Yes, only the test file and `runs/`** |
+| **Can write files** | No | No | No | No | **Yes, only the two test files and `runs/`** |
 
 **What each answer looks like**
 
-- **Plan:** level, file, describe name, tests, cases and steps. It also lists anything missing from
+- **Plan:** level, file, tests, cases and steps. It also lists anything missing from
   the page objects. The exact shape is `TestPlanSchema` in [planner.ts](planner.ts).
-- **Test file:** one complete `ts` code block.
+- **Test:** a complete `ts` code block for the steps and a `yaml` one for the values. A file that stays as it is
+  is left out, so a new case for an existing test is only YAML.
 - **Verdict:** `confirmed` and a one-sentence `reason`. The exact shape is `VerdictSchema` in
   [verifier.ts](verifier.ts).
 - **Diagnosis:** one of three categories, each with its own next step:
@@ -238,17 +239,17 @@ flowchart LR
 
 ## 5. The checks
 
-Every generated file is checked **before** it is saved or run. The exact problems go back to the
+Every generated test, both files, is checked **before** it is saved or run. The exact problems go back to the
 agent for the next attempt.
 
 | Check | Catches | In [checks.ts](../tools/checks.ts) |
 |:---|:---|:---|
-| **Rules** | Selectors, waits, loops around tests, `if/else`, wrong tags, missing steps | `checkConventions` |
+| **Rules** | Selectors, waits, loops, `if/else`, values in the code, a missing `# Rule:`, names or fields that differ between the two files | `checkConventions` |
 | **Safety** | Code that could run commands, open other sites, send requests or touch files, also under another name | `checkSafety`, part of `checkConventions` |
 | **Plan** | A planned test or case that is missing | `checkMatchesPlan` |
 | **Types** | Invented methods, wrong arguments | `checkTypes` |
-| **Not weakened** | Removed tests, cases or assertions, and exact checks made loose | `checkNotWeakened` |
-| **Only this test** | Changes to other tests in the file, when debugging | `checkOnlyChanges` |
+| **Not weakened** | Removed tests, cases or assertions, changed rules, and exact checks made loose | `checkNotWeakened` |
+| **Only this test** | Changes to other tests or their values, when debugging | `checkOnlyChanges` |
 
 "Not weakened" runs when a file already existed, and on every fix from the debugger.
 
@@ -284,12 +285,12 @@ Each verifier answer is saved as `verifier-N.json` in the run folder.
 `npm run debug`:
 
 ```bash
-npm run debug -- test_removing_items_from_inventory_clears_badge --runs 5
+npm run debug -- "invalid login" --runs 5
 ```
 
 | Option | Meaning |
 |:---|:---|
-| `test_name` | The test to debug. `"test_name[case_id]"` runs one case |
+| `"invalid login"` | The test to debug, by its name. `"invalid login: empty password"` runs one case |
 | `--runs 5` | How often to run it, before **and** after the fix. 5 is the default, 50 the most |
 | `--fix` | Save a fix that passes every run. **Without it, the fix is only shown** |
 | `--local` | Use the local model |
@@ -341,13 +342,13 @@ tries again, for up to **3 rounds**.
 The order and the decisions are code, in [debug_flow.ts](orchestrator/debug_flow.ts).
 
 > [!IMPORTANT]
-> **Your test file isn't touched while this runs.** Fixes are tried in a temporary
-> `test_debug_….ts` file, which is then deleted. With `--fix`, your file is saved only at the end,
+> **Your files aren't touched while this runs.** Fixes are tried in temporary
+> `test_debug_….ts` and `debug_….yaml` files, which are then deleted. With `--fix`, your files are saved only at the end,
 > and not at all if you edited it in the meantime.
 
 ### A real example
 
-The test expected 1 cart badge after every item was removed:
+This run is from before the values moved to YAML, on an older test. It expected 1 cart badge after every item was removed:
 
 ```text
    0s  [playwright]    running test_removing_items_from_inventory_clears_badge 5 time(s) in a row
@@ -362,7 +363,7 @@ Status:  proposed
 -       await expect(page.cartBadge).toHaveCount(1);
 +       await expect(page.cartBadge).toHaveCount(0);
 
-⚠ Expected values or case data changed. Confirm that the new ones are right, not just what the site does:
+⚠ Expected values or other data changed. Confirm that the new ones are right, not just what the site does:
   …toHaveCount(1)  →  …toHaveCount(0)
 ```
 
@@ -374,9 +375,9 @@ the test.
 | Status | Meaning | What to do |
 |:---|:---|:---|
 | ✅ `healthy` | Every run passed | Nothing. For a rare failure, try more `--runs` |
-| 💡 `proposed` | A fix passed every run and is shown | Review it, then use the `cp` command it prints |
+| 💡 `proposed` | A fix passed every run and is shown | Review it, then use the `cp` commands it prints |
 | 💾 `fixed` | The same, and saved (`--fix`) | Review the change |
-| 🔎 `diagnosed` | The cause is outside the test file, e.g. in `src/pages/`, and the verifier confirmed it | Fix it there. Agents can't change `src/` |
+| 🔎 `diagnosed` | The cause is outside the test and its YAML file, e.g. in `src/pages/`, and the verifier confirmed it | Fix it there. Agents can't change `src/` |
 | ❌ `not_fixed` | No fix passed every run, and no other cause was confirmed, in 3 rounds | Read the run folder |
 | 🐞 `app_bug` | The debugger and the verifier both think the site is wrong | Check it yourself |
 | 🌐 `environment` | Network, browser or loading problem. The error is shown | Check the address in it first, then the network |
@@ -385,7 +386,7 @@ the test.
 > - **⚠ Expected values changed** means a person must decide. A new expected value can be a correct
 >   fix, or can hide a real bug. `npm run agent` shows this warning too.
 > - **Passing 5 times doesn't prove a flaky test is fixed.** Use more runs for rare failures.
-> - The printed `cp` command replaces the whole file, so use it before you edit that file again.
+> - The printed `cp` commands replace both whole files, so use them before you edit those files again.
 >   Running again with `--fix` also works, but starts over and uses more Claude calls.
 
 ---
@@ -403,11 +404,12 @@ the test.
 | 🐞 `app_bug` | The debugger and the verifier both think the site is wrong | Check it yourself |
 | 🌐 `environment` | Network or browser problem. The error is shown | Check the address in it first, then the network |
 
-**Only a passing test stays in `tests/`.** Otherwise the file is put back as it was, also after a
+**Only a passing test stays in `tests/`.** When the file existed already, its old tests run first. Those that
+fail already are named in the result and left as they are, without a Claude call. Otherwise both files are put back as they were, also after a
 crash or Ctrl+C.
 
 Every run keeps its work in `runs/<time>-<goal>/`. A debug run also has `fix-plan-1.json` (the
-planner's review), `proposal.ts` and `proposal.diff`:
+planner's review), `proposal.ts`, `proposal.yaml` and `proposal.diff`:
 
 | File | Content |
 |:---|:---|
@@ -415,11 +417,12 @@ planner's review), `proposal.ts` and `proposal.diff`:
 | `plan-1.json` | The planner's plan |
 | `executor-1.md` | The executor's answer |
 | `executor-1-problems.txt` | Why that answer was rejected |
-| `version-1.ts` | Each version that was run |
+| `version-1.ts`, `version-1.yaml` | Each version that was run |
+| `report-before.json` | Playwright's report for the file before the run, when it existed |
 | `report-1.json` | Playwright's report for that version |
 | `debugger-1.md` | The debugger's diagnosis |
 | `verifier-1.json` | A claim the verifier checked, and its answer |
-| `original.ts` | Your file before the run |
+| `original.ts`, `original.yaml` | Your files before the run |
 | `summary.json` | Final status, failures and tokens |
 
 ---
@@ -565,8 +568,8 @@ An instruction is a request. A check is a guarantee. For a rule that must always
 2. Add it to `checkConventions` in [checks.ts](../tools/checks.ts):
 
    ```ts
-   if (ts.isIfStatement(n) || ts.isSwitchStatement(n)) {
-     problems.push(`${at(n)}: ${name}: no if/switch in a test body; …`);
+   if (ts.isIfStatement(node) || ts.isSwitchStatement(node)) {
+     problems.push(`${at(node)}: no if/switch in a test; …`);
    }
    ```
 
@@ -592,16 +595,17 @@ export const ROLES: Role[] = ['planner', 'executor', 'debugger', 'verifier', 're
 import { generateText, type LanguageModel } from 'ai';
 import { LIMITS } from '../config';
 import { preloadSkills } from '../tools/skills';
+import type { TestFiles } from '../tools/test_files';
 
 export interface ReviewerInput {
   root: string;
   model: LanguageModel;
   goal: string;
-  code: string;
+  files: TestFiles;
 }
 
 /** Reviewer: lists what a passing test does not check. */
-export async function runReviewer({ root, model, goal, code }: ReviewerInput) {
+export async function runReviewer({ root, model, goal, files }: ReviewerInput) {
   const { text, usage } = await generateText({
     model,
     maxOutputTokens: LIMITS.maxOutputTokens,
@@ -609,7 +613,7 @@ export async function runReviewer({ root, model, goal, code }: ReviewerInput) {
       'You are the Reviewer agent. List what this test does not check, as short bullet points.',
       preloadSkills(root, 'test-design-standard'),
     ].join('\n\n'),
-    prompt: `Goal: ${goal}\n\nThe test:\n${code}`,
+    prompt: `Goal: ${goal}\n\nThe test:\n${files.code}\n\nIts values:\n${files.params}`,
   });
   return { review: text, usage };
 }
@@ -620,7 +624,7 @@ the top:
 
 ```ts
 log.step('reviewer', 'reviewing the passing test');
-const { review, usage } = await runReviewer({ root, model: models.reviewer, goal, code });
+const { review, usage } = await runReviewer({ root, model: models.reviewer, goal, files });
 count(usage);
 log.save('review.md', review);
 ```

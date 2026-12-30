@@ -16,7 +16,7 @@ if (!sandboxProxy && sandbox && sandbox !== 'off') {
 
 export default defineConfig({
   testDir: 'tests',
-  // Same file names as the Python suite: tests/<tier>/test_<name>.ts
+  // tests/<tier>/test_<name>.ts, with its values in tests/params/<tier>/<name>.yaml
   testMatch: '**/test_*.ts',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

@@ -1,6 +1,4 @@
 import type { Category } from '../agents/debugger';
-import { BASE_URL as API_URL } from '../src/api/endpoints';
-import { BASE_URL as SITE_URL } from '../src/pages/base_page';
 import { ENVIRONMENT_ERROR, type TestFailure } from './test_runner';
 
 /**
@@ -11,7 +9,7 @@ import { ENVIRONMENT_ERROR, type TestFailure } from './test_runner';
 
 /** Errors raised by the test code itself. The site can't cause them. */
 const TEST_CODE_ERROR =
-  /is not a function|is not defined|is not a constructor|Cannot read properties of (undefined|null)|strict mode violation|SyntaxError|LocatorKeyError/;
+  /is not a function|is not defined|is not a constructor|Cannot read properties of (undefined|null)|strict mode violation|SyntaxError|LocatorKeyError|data has no field/;
 
 /** Signs of a network, browser or site-loading problem. */
 const ENVIRONMENT_EVIDENCE = new RegExp(
@@ -31,7 +29,8 @@ export function checkVerdict(category: Category, failures: TestFailure[]): strin
   return [];
 }
 
-const OWN_HOSTS = [SITE_URL, API_URL].map((url) => new URL(url).hostname.replace(/^www\./, ''));
+/** The shop: its address online, and on this machine, where the tests use it. */
+const OWN_HOSTS = ['mosaic-market.github.io', '127.0.0.1'];
 const isOwn = (host: string): boolean => OWN_HOSTS.some((own) => host === own || host.endsWith(`.${own}`));
 
 /** A full URL, or a bare domain that is not part of an email address. */

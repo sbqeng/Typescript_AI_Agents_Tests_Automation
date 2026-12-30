@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { outlineTests } from './checks';
+import { readTestFiles } from './test_files';
 
 /**
  * Text indexes of the library and the existing tests, read from the real source with the
@@ -28,8 +29,12 @@ const isHidden = (node: ts.Node): boolean =>
 function describeClass(node: ts.ClassDeclaration, source: ts.SourceFile): string[] {
   const parent = node.heritageClauses?.[0]?.types[0]?.getText(source);
   const lines = [`- class \`${node.name?.text}\`${parent ? ` extends \`${parent}\`` : ''}${firstDocLine(node)}`];
-  const getters = node.members.filter(ts.isGetAccessor).map((g) => `\`${g.name.getText(source)}\``);
-  if (getters.length) lines.push(`  - Locator getters: ${getters.join(', ')}`);
+  const getters = node.members.filter(ts.isGetAccessor);
+  const locators = getters.filter((g) => g.type?.getText(source) === 'Locator').map((g) => `\`${g.name.getText(source)}\``);
+  if (locators.length) lines.push(`  - Locator getters: ${locators.join(', ')}`);
+  for (const g of getters.filter((other) => other.type?.getText(source) !== 'Locator')) {
+    lines.push(`  - \`${g.name.getText(source)}${g.type ? `: ${g.type.getText(source)}` : ''}\`${firstDocLine(g)}`);
+  }
   for (const member of node.members) {
     if (ts.isMethodDeclaration(member) && !isHidden(member)) {
       lines.push(`  - \`${member.name.getText(source)}${signature(member, source)}\`${firstDocLine(member)}`);
@@ -79,7 +84,7 @@ export function libraryIndex(root: string): string {
   sections.push(
     `### Fixtures (destructure them in the test function)\n${members
       .map((m) => `- \`${m.getText(fixtures).replace(/;$/, '')}\`${firstDocLine(m)}`)
-      .join('\n')}`,
+      .join('\n')}\n- \`data\` — The values of the case that is running, from the YAML file: \`data.username\``,
   );
   return sections.join('\n\n');
 }
@@ -134,8 +139,7 @@ export function listTestFiles(root: string): string[] {
 export function testsOutline(root: string): string {
   return listTestFiles(root)
     .map((file) => {
-      const outline = outlineTests(fs.readFileSync(path.join(root, file), 'utf8'));
-      const tests = outline.tests.map((t) => `  - ${t.describe} › ${t.name} [${t.ids.join(', ')}]`);
+      const tests = outlineTests(readTestFiles(root, file)!).map((t) => `  - ${t.name}${t.cases ? ` [${t.cases.join(', ')}]` : ''}`);
       return `- ${file}\n${tests.join('\n')}`;
     })
     .join('\n');

@@ -1,0 +1,7 @@
+{
+  "empty_message": "orders-empty",
+  "order": "order-{id}",
+  "status": "status-{id}",
+  "pay_button": "pay-{id}",
+  "cancel_button": "cancel-{id}"
+}

@@ -1,0 +1,44 @@
+# Rule: The badge counts the sheets, and the cart lists the products in the order they were added.
+added products are counted and listed:
+  one product: { products: [Lapis Hexagon], badge: '1' }
+  two products: { products: [Lapis Hexagon, Terracotta Square], badge: '2' }
+  three products: { products: [Obsidian Chevron, Lapis Hexagon, Marble Arabesque], badge: '3' }
+
+# Rule: Removing products lowers the badge by those products only, and they can be added again.
+removing on the inventory page:
+  only product: { added: [Lapis Hexagon], removed: [Lapis Hexagon], badge: '0' }
+  one of two: { added: [Lapis Hexagon, Terracotta Square], removed: [Lapis Hexagon], badge: '1' }
+  all three:
+    added: [Lapis Hexagon, Terracotta Square, Marble Arabesque]
+    removed: [Lapis Hexagon, Terracotta Square, Marble Arabesque]
+    badge: '0'
+
+# Rule: Edge: an empty cart says so, offers no checkout, and links to the patterns.
+an empty cart offers a way back:
+  message: Your cart is empty.
+
+# Rule: Plus and minus change the number of sheets, up to 20, and the badge follows.
+quantity changes in the cart:
+  up: { product: Lapis Hexagon, plus: 2, minus: 0, quantity: '3' }
+  up and down: { product: Lapis Hexagon, plus: 2, minus: 1, quantity: '2' }
+  stops at twenty: { product: Lapis Hexagon, plus: 20, minus: 0, quantity: '20' }
+
+# Rule: Edge: minus on the last sheet takes the product out, and the others stay.
+the last sheet removes the line:
+  product: Lapis Hexagon
+  stays: Terracotta Square
+
+# Rule: Removing a product in the cart says so, and Undo brings it back with all its sheets.
+a removed line can be undone:
+  one sheet: { product: Lapis Hexagon, plus: 0, quantity: '1', toast: Lapis Hexagon removed from your cart. }
+  three sheets: { product: Lapis Hexagon, plus: 2, quantity: '3', toast: Lapis Hexagon removed from your cart. }
+
+# Rule: Reloading the page keeps the cart.
+the cart survives a reload:
+  products: [Lapis Hexagon, Obsidian Chevron]
+  badge: '2'
+
+# Rule: Continue shopping leads back to the patterns, and the cart stays as it was.
+continue shopping keeps the cart:
+  product: Lapis Hexagon
+  badge: '1'

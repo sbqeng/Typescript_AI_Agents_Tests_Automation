@@ -1,0 +1,19 @@
+# Rule: The menu opens with its button and closes with Escape, and tells assistive technology so.
+the menu closes with the keyboard:
+  open: 'true'
+  closed: 'false'
+
+# Rule: The about page names every persona.
+about lists the personas:
+  heading: About Mosaic Market
+  personas: [standard, locked, problem, slow, error, visual]
+
+# Rule: Reset app state empties the cart and says so.
+reset empties the cart:
+  products: [Lapis Hexagon, Obsidian Chevron]
+  toast: 'App state reset: your cart is empty.'
+  badge: '0'
+
+# Rule: All patterns in the menu leads from another screen to the inventory.
+all patterns leads to the inventory:
+  count: 6

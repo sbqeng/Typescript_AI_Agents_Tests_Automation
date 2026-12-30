@@ -1,0 +1,66 @@
+# Rule: Each option puts all six patterns in the order that it names.
+sorting orders the products:
+  name a to z:
+    option: az
+    products: [Lapis Hexagon, Marble Arabesque, Obsidian Chevron, Saffron Penny Round, Terracotta Square, Verdigris Fish Scale]
+  name z to a:
+    option: za
+    products: [Verdigris Fish Scale, Terracotta Square, Saffron Penny Round, Obsidian Chevron, Marble Arabesque, Lapis Hexagon]
+  price low to high:
+    option: lohi
+    products: [Terracotta Square, Saffron Penny Round, Lapis Hexagon, Verdigris Fish Scale, Obsidian Chevron, Marble Arabesque]
+  price high to low:
+    option: hilo
+    products: [Marble Arabesque, Obsidian Chevron, Verdigris Fish Scale, Lapis Hexagon, Saffron Penny Round, Terracotta Square]
+
+# Rule: Edge: before anybody sorts, the patterns are in order from A to Z.
+the default sort is by name:
+  option: az
+  products: [Lapis Hexagon, Marble Arabesque, Obsidian Chevron, Saffron Penny Round, Terracotta Square, Verdigris Fish Scale]
+
+# Rule: The chosen order is remembered when the page is reloaded.
+the sort order survives a reload:
+  by name:
+    option: za
+    products: [Verdigris Fish Scale, Terracotta Square, Saffron Penny Round, Obsidian Chevron, Marble Arabesque, Lapis Hexagon]
+  by price:
+    option: hilo
+    products: [Marble Arabesque, Obsidian Chevron, Verdigris Fish Scale, Lapis Hexagon, Saffron Penny Round, Terracotta Square]
+
+# Rule: Only patterns with the text in their name or description stay, in any case and without spaces around it.
+search filters the products:
+  by name: { text: marble, products: [Marble Arabesque] }
+  capitals: { text: MARBLE, products: [Marble Arabesque] }
+  spaces around: { text: '  lapis ', products: [Lapis Hexagon] }
+  by description: { text: corners, products: [Saffron Penny Round] }
+  empty shows all:
+    text: ''
+    products: [Lapis Hexagon, Marble Arabesque, Obsidian Chevron, Saffron Penny Round, Terracotta Square, Verdigris Fish Scale]
+
+# Rule: Negative: a text that no pattern has shows a message, and its button brings all patterns back.
+a search without a match can be cleared:
+  text: velvet
+  message: No pattern matches “velvet”.
+  products: [Lapis Hexagon, Marble Arabesque, Obsidian Chevron, Saffron Penny Round, Terracotta Square, Verdigris Fish Scale]
+
+# Rule: Every pattern shows its price for one sheet.
+prices are shown per sheet:
+  prices: [$14.50 / sheet, $24.90 / sheet, $18.80 / sheet, $11.90 / sheet, $9.80 / sheet, $16.20 / sheet]
+
+# Rule: A click on a pattern opens its page, with its name and price. The way back leads to all patterns.
+the product page shows the product:
+  Lapis Hexagon: { product: Lapis Hexagon, price: '$14.50 per sheet, VAT included' }
+  Terracotta Square: { product: Terracotta Square, price: '$9.80 per sheet, VAT included' }
+  Verdigris Fish Scale: { product: Verdigris Fish Scale, price: '$16.20 per sheet, VAT included' }
+  Marble Arabesque: { product: Marble Arabesque, price: '$24.90 per sheet, VAT included' }
+  Saffron Penny Round: { product: Saffron Penny Round, price: '$11.90 per sheet, VAT included' }
+  Obsidian Chevron: { product: Obsidian Chevron, price: '$18.80 per sheet, VAT included' }
+
+# Rule: Adding from the pattern's own page counts it in the cart and offers to remove it.
+the product page adds to the cart:
+  product: Lapis Hexagon
+  badge: '1'
+
+# Rule: Three patterns are recommended under 'Picked for you'.
+recommendations are shown:
+  count: 3

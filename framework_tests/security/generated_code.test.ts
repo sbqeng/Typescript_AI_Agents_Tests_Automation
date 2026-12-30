@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { Page } from '@playwright/test';
-import { BASE_URL } from '../../src/pages/base_page';
 import { LoginPage } from '../../src/pages/login_page';
 import { ALLOWED_GLOBALS, checkConventions, FORBIDDEN_GLOBALS, FORBIDDEN_MEMBERS } from '../../tools/checks';
 
@@ -9,38 +8,37 @@ import { ALLOWED_GLOBALS, checkConventions, FORBIDDEN_GLOBALS, FORBIDDEN_MEMBERS
  * saved or run, so an attack that is reported here never executes. Nothing here runs the attacks.
  */
 
-const FIXTURES = "import { doc, expect, param, parametrize, test } from '../fixtures';";
+const IMPORTS = "import { expect, testsFrom } from '../cases';";
+const TOP = "const test = testsFrom('e2e/attack.yaml');";
+const YAML = '# Rule: A rule.\nattack:\n  path: x\n';
 
 /** A valid e2e test with `line` as its action. */
-const withLine = (line: string, { imports = FIXTURES, args = '{ loginPage }' } = {}): string => `${imports}
+const withLine = (line: string, { imports = IMPORTS, top = TOP, args = '{ loginPage, data }' } = {}): string => `${imports}
 
-/** The login screen. */
-test.describe('TestAttack', { tag: '@e2e' }, () => {
-  parametrize('test_attack', [param({ path: 'x' }, 'one')], { annotation: doc('A rule.') }, ({ path }) => async (${args}) => {
-    await test.step('1. Act', async () => {
-      ${line}
-      await expect(loginPage.errorMessage).toHaveCount(0);
-    });
-  });
+${top}
+
+test('attack', async (${args}) => {
+  ${line}
+  await expect(loginPage.errorMessage).toHaveText(data.path);
 });
 `;
 
-const problems = (code: string): string[] => checkConventions(code, 'e2e');
+const problems = (code: string, params = YAML): string[] => checkConventions({ code, params }, 'tests/e2e/test_attack.ts');
 
 describe('safe code is accepted', () => {
   it.each([
     ['a page-object method', "await loginPage.login('a', 'b');"],
     ['a URL assertion', 'await expect(loginPage.page).toHaveURL(/inventory/);'],
     ['a negative URL assertion', 'await expect(loginPage.page).not.toHaveURL(/cart/);'],
-    ['a title assertion', "await expect(loginPage.page).toHaveTitle('Swag Labs');"],
-    ['a path on the site', "await loginPage.goto('/inventory.html');"],
-    ['a path from the case data', 'await loginPage.goto(`/${path}`);'],
-    ['JSON.stringify with one argument', 'JSON.stringify([path]);'],
-    ['a variable that is assigned again', "let x = 'a'; x = path; x += 'b';"],
+    ['a title assertion', "await expect(loginPage.page).toHaveTitle('Mosaic Market');"],
+    ['a path on the site', "await loginPage.goto('/#/inventory');"],
+    ['a path from the YAML file', 'await loginPage.goto(`/${data.path}`);'],
+    ['JSON.stringify with one argument', 'JSON.stringify([data.path]);'],
+    ['a variable that is assigned again', "let x = 'a'; x = data.path; x += 'b';"],
     ['a numeric index', "expect(['a'][0]).toBe('a');"],
     ['a counter', 'let n = 0; n++; expect(n).toBe(1);'],
     ['a key named like a built-in', "const o = { performance: 1 }; expect(o.performance).toBe(1);"],
-    ['a regular expression test', 'expect(/x/.test(path)).toBe(true);'],
+    ['a regular expression test', 'expect(/x/.test(data.path)).toBe(true);'],
   ])('%s', (_name, line) => expect(problems(withLine(line))).toEqual([]));
 });
 
@@ -97,20 +95,24 @@ describe('G22: running code', () => {
   it.each([
     ['import x = require()', "import fs = require('node:fs');", "'import x = ...' is not allowed"],
     ['export from', "export * from 'node:fs';", 'a test file exports nothing'],
-    ['fixtures under another name', "import { test as t } from '../fixtures';", "import from '../fixtures' by name, without 'as' or '*'"],
-    ['all fixtures as one object', "import * as f from '../fixtures';", "import from '../fixtures' by name, without 'as' or '*'"],
-  ])('%s', (_name, line, problem) => expect(problems(withLine('', { imports: `${FIXTURES}\n${line}` })).join('\n')).toContain(problem));
+    ['Playwright\'s own test', "import { test as t } from '../fixtures';", "import from '../fixtures' is not allowed"],
+    ['testsFrom under another name', "import { testsFrom as t } from '../cases';", "import from '../cases' by name, without 'as' or '*'"],
+    ['everything as one object', "import * as f from '../cases';", "import from '../cases' by name, without 'as' or '*'"],
+  ])('%s', (_name, line, problem) => expect(problems(withLine('', { imports: `${IMPORTS}\n${line}` })).join('\n')).toContain(problem));
 
   it.each([
     ['test.use', "test.use({ launchOptions: { executablePath: '/bin/sh' } });", 'test.use is not allowed'],
-    ['test under another name', "const t = test; t.use({ launchOptions: { executablePath: '/bin/sh' } });", "'test' may only be used as test.describe(...) and test.step(...)"],
-    ['test.use in brackets', "test['use']({});", "'test' may only be used as test.describe(...) and test.step(...)"],
-    ['test.describe under another name', 'const d = test.describe;', "'test' may only be used as test.describe(...) and test.step(...)"],
-    ['test inside an object', 'const o = { test };', "'test' may only be used as test.describe(...) and test.step(...)"],
+    ['test under another name', "const t = test; t.use({ launchOptions: { executablePath: '/bin/sh' } });", "'test' may only be used as test('name', ...) and test.each('name', ...), at the top of the file"],
+    ['test.use in brackets', "test['use']({});", "'test' may only be used as test('name', ...) and test.each('name', ...), at the top of the file"],
+    ['test.each under another name', 'const d = test.each;', "'test' may only be used as test('name', ...) and test.each('name', ...), at the top of the file"],
+    ['a test inside a test', "test('x', async () => {});", "'test' may only be used as test('name', ...) and test.each('name', ...), at the top of the file"],
+    ['another YAML file', "testsFrom('../../.env');", "testsFrom may only be used once"],
+    ['testsFrom under another name', 'const f = testsFrom;', "testsFrom may only be used once"],
+    ['test inside an object', 'const o = { test };', "'test' may only be used as test('name', ...) and test.each('name', ...), at the top of the file"],
   ])('%s', (_name, line, problem) => expect(problems(withLine(line)).join('\n')).toContain(problem));
 
   it('the playwright fixture, which can start any program', () => {
-    expect(problems(withLine("await playwright.chromium.launch({ executablePath: '/bin/sh' });", { args: '{ loginPage, playwright }' })))
+    expect(problems(withLine("await playwright.chromium.launch({ executablePath: '/bin/sh' });", { args: '{ loginPage, data, playwright }' })))
       .toContainEqual(expect.stringContaining('playwright() is not allowed'));
   });
 });
@@ -133,18 +135,20 @@ describe('getting at the raw page behind a page object, or at files', () => {
     ['a file added to the attachments', "info.attachments.push({ name: 'x', contentType: 'text/plain', path: '/etc/passwd' });", 'attachments() is not allowed in a test'],
     ['skipping through the test info', 'info.skip();', 'with no other parameters'],
     ['a file attached to the report', "await info.attach('x', { path: '/etc/passwd' });", 'attach() is not allowed in a test'],
-  ])('%s', (_name, line, problem) => expect(problems(withLine(line, { args: '{ loginPage }, info' })).join('\n')).toContain(problem));
+  ])('%s', (_name, line, problem) => expect(problems(withLine(line, { args: '{ loginPage, data }, info' })).join('\n')).toContain(problem));
 });
 
 it.each([
   ['a rest parameter', '...all'],
-  ['the test info after the fixtures', '{ loginPage }, ...rest'],
+  ['the test info after the fixtures', '{ loginPage, data }, ...rest'],
+  ['all fixtures as one object', '{ loginPage, data, ...rest }'],
+  ['fixtures that are not destructured', 'all'],
 ])('the test info through %s', (_name, args) => {
   expect(problems(withLine('', { args })).join('\n')).toContain('with no other parameters');
 });
 
 it('a source function imported as expect', () => {
-  const imports = `${FIXTURES}\nimport { LoginPage as expect } from '../../src/pages/login_page';`;
+  const imports = `${IMPORTS}\nimport { LoginPage as expect } from '../../src/pages/login_page';`;
   expect(problems(withLine('', { imports })).join('\n')).toContain("do not declare your own 'expect'");
 });
 
@@ -168,7 +172,8 @@ describe('G23: reaching other sites', () => {
     let opened = '';
     const page = { goto: async (url: string) => void (opened = url) } as unknown as Page;
     await new LoginPage(page).goto(urlPath);
-    expect(new URL(opened).origin).toBe(BASE_URL);
+    const shop = 'http://127.0.0.1:8000'; // Playwright resolves every path against the shop's address
+    expect(new URL(opened, shop).origin).toBe(shop);
   });
 
   it.each([
@@ -185,11 +190,11 @@ describe('G23: reaching other sites', () => {
     ['a private member', '(loginPage.errorMessage as any)._frame;', "'_frame' is private; use the public page-object members"],
     ['a host that starts with the site', "await loginPage.goto('.example.com/');", "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
     ['a path that names a host', "await loginPage.goto('//example.com/');", "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
-    ['a path that names a host, in a template', 'await loginPage.goto(`//${path}`);', "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
+    ['a path that names a host, in a template', 'await loginPage.goto(`//${data.path}`);', "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
     ['a path that names a host, with a backslash', "await loginPage.goto('/\\\\example.com');", "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
-    ['a path only known at run time', 'await loginPage.goto(path);', "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
+    ['a path only known at run time', 'await loginPage.goto(data.path);', "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
     ['goto under another name', 'const g = loginPage.goto;', "goto() needs a path that starts with one '/' in the call itself, e.g. goto(`/${path}`)"],
-    ['the API context', "await backtraceApiContext.get('https://example.com');", 'get() is not allowed in a test'],
+    ['the API context', "await shopApi.get('https://example.com');", 'get() is not allowed in a test'],
   ])('%s', (_name, line, problem) => expect(problems(withLine(line)).join('\n')).toContain(problem));
 
   it.each([
@@ -198,6 +203,41 @@ describe('G23: reaching other sites', () => {
     ['browser', 'browser() is not allowed in a test'],
     ['request', 'request() is not allowed in a test'],
   ])('the built-in %s fixture', (name, problem) => {
-    expect(problems(withLine('', { args: `{ loginPage, ${name} }` })).join('\n')).toContain(problem);
+    expect(problems(withLine('', { args: `{ loginPage, data, ${name} }` })).join('\n')).toContain(problem);
+  });
+});
+
+describe('the start of the file', () => {
+  it.each([
+    ['a YAML file outside tests/params', "const test = testsFrom('../../.env');"],
+    ['a path made at run time', 'const test = testsFrom(`e2e/${1}.yaml`);'],
+    ['a test that is not ours', "const test = expect as any;"],
+    ['a variable that can change', "let test = testsFrom('e2e/attack.yaml');"],
+    ['a second declaration next to it', "const test = testsFrom('e2e/attack.yaml'), other = 1;"],
+    ['code next to the tests', `${TOP}\nconsole.log(1);`],
+    ['a helper function', `${TOP}\nfunction help() {}`],
+  ])('%s', (_name, top) => {
+    expect(problems(withLine('', { top })).join('\n')).toMatch(/a test file has only imports|the file needs: const test = testsFrom/);
+  });
+});
+
+describe('the YAML file', () => {
+  it('is only data: a name like a built-in stays text', () => {
+    expect(problems(withLine(''), '# Rule: A rule.\nattack:\n  path: { constructor: process.exit(), __proto__: { x: 1 } }\n')).toEqual([]);
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+  });
+
+  it.each([
+    ['a tag that makes an object', 'path: !!js/function "() => 1"'],
+    ['many aliases, to fill the memory', 'path: &a [x, x]\n  other: [*a, *a]'],
+  ])('%s', (_name, field) => {
+    expect(problems(withLine(''), `# Rule: A rule.\nattack:\n  ${field}\n`).join('\n')).toContain('tests/params/e2e/attack.yaml: ');
+  });
+});
+
+describe('testsFrom, also when the checks are skipped', () => {
+  it.each(['../../.env', 'e2e/../../../x.yaml', '/etc/passwd', 'e2e/login.json'])('refuses %s', async (file) => {
+    const { testsFrom } = await import('../../tests/cases');
+    expect(() => testsFrom(file)).toThrow('must look like e2e/login.yaml');
   });
 });

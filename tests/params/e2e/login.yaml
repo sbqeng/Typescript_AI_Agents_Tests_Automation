@@ -1,0 +1,46 @@
+# Rule: Every account but the locked one signs in, reaches the inventory, and is named in the header.
+valid login:
+  anna: { username: anna, password: anna-pass, account: Signed in as anna }
+  bob: { username: bob, password: bob-pass, account: Signed in as bob }
+  standard user: { username: standard, password: mosaic-pass, account: Signed in as standard }
+  problem: { username: problem, password: mosaic-pass, account: Signed in as problem }
+  slow: { username: slow, password: mosaic-pass, account: Signed in as slow }
+  error: { username: error, password: mosaic-pass, account: Signed in as error }
+  visual user: { username: visual, password: mosaic-pass, account: Signed in as visual }
+
+# Rule: Negative: locked-out, wrong and missing credentials each show their error, and nobody is signed in.
+invalid login:
+  locked account: { username: locked, password: mosaic-pass, message: 'Sorry, this user has been locked out' }
+  wrong password: { username: anna, password: wrong-password, message: Username and password do not match any user in this shop }
+  unknown user: { username: nobody, password: x, message: Username and password do not match any user in this shop }
+  empty username: { username: '', password: anna-pass, message: Username is required }
+  empty password: { username: anna, password: '', message: Password is required }
+  both empty: { username: '', password: '', message: Username is required }
+
+# Rule: The error marks the fields as invalid, and closing it takes both away.
+an error can be dismissed:
+  username: anna
+  password: wrong-password
+
+# Rule: A click on a test account fills in its name and password.
+picking an account fills the form:
+  customer: { username: anna, password: anna-pass }
+  persona: { username: standard, password: mosaic-pass }
+
+# Rule: Negative: the address of any screen leads a signed-out visitor to the login form.
+screens need a login:
+  inventory: { path: '#/inventory' }
+  cart: { path: '#/cart' }
+  checkout: { path: '#/checkout/info' }
+  orders: { path: '#/orders' }
+
+# Rule: Reloading the page keeps the user signed in.
+login survives a reload:
+  account: Signed in as anna
+  products: 6
+
+# Rule: Logging out through the menu shows the login form, and another user can log in.
+logout returns to the login page:
+  username: bob
+  password: bob-pass
+  account: Signed in as bob

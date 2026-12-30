@@ -1,0 +1,17 @@
+# Rule: Static keys resolve as they are; templated keys get their placeholder first.
+finds one element:
+  static: { key: cart_link, placeholders: {}, testId: cart-link }
+  templated: { key: add_button, placeholders: { id: 6 }, testId: add-6 }
+  special characters: { key: add_button, placeholders: { id: a.b(c) }, testId: add-a.b(c) }
+  empty value: { key: blank, placeholders: {}, testId: '' }
+
+# Rule: A templated key matches every number, and only whole test ids, so add-1 is found and add-1-x is not.
+finds every element of a template:
+  templated: { key: add_button, pattern: '/^add-\d+$/' }
+  static: { key: cart_link, pattern: /^cart-link$/ }
+
+# Rule: Negative: an unknown or incomplete key fails at the call, instead of waiting for an element that never comes.
+raises rather than matching nothing:
+  unknown key: { key: does_not_exist, placeholders: {}, error: Unknown locator key "does_not_exist" in StubPage }
+  missing placeholder: { key: add_button, placeholders: {}, error: 'Locator "add_button" needs the placeholder "{id}"' }
+  wrong placeholder: { key: add_button, placeholders: { wrong: x }, error: 'Locator "add_button" needs the placeholder "{id}"' }

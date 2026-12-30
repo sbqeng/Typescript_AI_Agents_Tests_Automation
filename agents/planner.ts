@@ -12,21 +12,22 @@ import { LIMITS } from '../config';
 import { readOnlyTools } from '../tools/filesystem';
 import { preloadSkills } from '../tools/skills';
 import { listTestFiles, testsOutline } from '../tools/source_index';
+import { showFiles, type TestFiles } from '../tools/test_files';
+import { NAME } from '../tests/params_file';
 import type { Triage } from './debugger';
 
 export const TestPlanSchema = z.object({
   tier: z.enum(['unit', 'api', 'e2e']),
-  file: z.string().describe('Repo-relative path, e.g. tests/e2e/test_login.ts. Use the existing file when extending one.'),
-  describe: z.string().describe('Name of the test.describe block, e.g. TestLogin'),
+  file: z.string().describe('Repo-relative path, e.g. tests/e2e/test_login.ts. Use the existing file when extending one. Its values go in tests/params/e2e/login.yaml.'),
   summary: z.string().describe('One sentence: what behaviour is under test'),
   tests: z.array(
     z.object({
-      name: z.string().describe('e.g. test_invalid_login_shows_error'),
-      rule: z.string().describe('The rule being verified'),
+      name: z.string().describe('Plain words, unique in the file, e.g. "invalid login"'),
+      rule: z.string().describe('The rule being verified. It becomes the # Rule: comment in the YAML file'),
       fixtures: z.array(z.string()),
       cases: z.array(
         z.object({
-          id: z.string().describe('Readable snake_case id'),
+          id: z.string().describe('Plain words, e.g. "wrong password"'),
           kind: z.enum(['positive', 'negative', 'edge']),
           input: z.string(),
           expected: z.string(),
@@ -51,10 +52,11 @@ export function validatePlan(plan: TestPlan): string[] {
   if (!new RegExp(`^tests/${plan.tier}/test_[a-z0-9_]+\\.ts$`).test(plan.file)) {
     problems.push(`file '${plan.file}' must look like tests/${plan.tier}/test_<name>.ts`);
   }
-  if (!/^Test[A-Z]\w*$/.test(plan.describe)) problems.push(`describe '${plan.describe}' must look like TestSomething`);
   if (plan.tests.length === 0 && plan.missingApi.length === 0) problems.push('the plan has no tests');
   for (const t of plan.tests) {
-    if (!/^test_[a-z0-9_]+$/.test(t.name)) problems.push(`test name '${t.name}' must look like test_some_rule`);
+    for (const name of [t.name, ...t.cases.map((c) => c.id)]) {
+      if (!NAME.test(name)) problems.push(`the name '${name}' must be plain words without ':', like 'invalid login'`);
+    }
     if (t.cases.length === 0) problems.push(`${t.name} has no cases`);
   }
   return problems;
@@ -96,8 +98,8 @@ async function askForPlan({ root, model, goal, problems }: PlannerInput): Promis
       'You are the Planner agent in a test automation framework. Turn the testing goal into a concrete test plan.',
       'Plan only what the goal asks for. If the goal says "positive", plan only positive cases; otherwise cover',
       'positive, negative and edge cases. Name exact fixtures and page-object members from the library index.',
-      'If existing tests cover the same screen and behaviour, extend that file and describe block: list only the',
-      'tests and cases to add. You can read files under src/ and tests/, but the index below is usually enough.',
+      'If existing tests cover the same screen and behaviour, extend that file: list only the tests and cases to',
+      'add. A new case of an existing test keeps the name of that test. You can read files under src/ and tests/, but the index below is usually enough.',
       'A test may only use the site under test and the APIs in src/api/. If the goal needs another site, a command, or',
       'files on this machine, say why in notAllowed and plan no tests. Do not list a page-object method for it.',
       '',
@@ -138,7 +140,7 @@ export interface FixPlannerInput {
   model: LanguageModel;
   file: string;
   test: string;
-  code: string;
+  files: TestFiles;
   /** How often each case failed. */
   runs: string;
   triage: Triage;
@@ -148,14 +150,14 @@ export interface FixPlannerInput {
 
 /** Planner, for an existing test: a second opinion on the debugger's fix, then the plan to apply it. */
 export async function runFixPlanner(input: FixPlannerInput): Promise<{ plan?: FixPlan; answer?: string; usage?: LanguageModelUsage }> {
-  const { root, model, file, test, code, runs, triage, diff } = input;
+  const { root, model, file, test, files, runs, triage, diff } = input;
   try {
     const result = await generateText({
       model,
       maxOutputTokens: LIMITS.maxOutputTokens,
       instructions: [
         'You are the Planner agent in a test automation framework. The Debugger proposes a fix for an existing test.',
-        "Judge it against the test's rule: its name and its doc(...) text. Reject a fix that hides the failure instead",
+        "Judge it against the test's rule: its name and its # Rule: comment in the YAML file. Reject a fix that hides the failure instead",
         'of solving it: an expected value changed only to match what the app does, a loosened assertion, a dropped step,',
         'or a retry around a flaky action. If you approve, list the smallest exact changes, and set asProposed when the',
         'proposed diff already makes exactly those. You can read files under src/ and tests/ to verify the cause.',
@@ -166,7 +168,7 @@ export async function runFixPlanner(input: FixPlannerInput): Promise<{ plan?: Fi
         `Test: ${test} in ${file}\n${runs}`,
         `The Debugger's cause: ${triage.rootCause}\nThe Debugger's change: ${triage.change}`,
         `The proposed diff:\n${diff}`,
-        `The current file:\n\`\`\`ts\n${code}\`\`\``,
+        `The current files. ${showFiles(file, files)}`,
       ].join('\n\n'),
       tools: readOnlyTools(root),
       stopWhen: isStepCount(LIMITS.agentSteps),

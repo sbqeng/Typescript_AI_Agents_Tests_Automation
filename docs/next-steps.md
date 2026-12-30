@@ -1,5 +1,8 @@
 # Next steps
 
+> [!NOTE]
+> History: this plan is from before the move to [Mosaic Market](../shop/README.md).
+
 Plan written 2026-12-24. A to C were done the same day; D is next. `venv/` was not recreated.
 
 ## A. Rename to `Typescript_AI_Agents_Tests_Automation`
