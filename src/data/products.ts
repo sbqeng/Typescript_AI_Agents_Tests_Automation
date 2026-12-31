@@ -14,7 +14,16 @@ export const VERDIGRIS = product(3, 'Verdigris Fish Scale', 1620);
 export const MARBLE = product(4, 'Marble Arabesque', 2490);
 export const SAFFRON = product(5, 'Saffron Penny Round', 1190);
 export const OBSIDIAN = product(6, 'Obsidian Chevron', 1880);
-export const ALL_PRODUCTS: readonly Product[] = [LAPIS, TERRACOTTA, VERDIGRIS, MARBLE, SAFFRON, OBSIDIAN];
+export const SAGE = product(7, 'Sage Subway', 1040);
+export const IVORY = product(8, 'Ivory Zellige', 2150);
+export const MIDNIGHT = product(9, 'Midnight Star and Cross', 2760);
+export const BLUSH = product(10, 'Blush Picket', 1730);
+export const CONFETTI = product(11, 'Confetti Terrazzo', 1990);
+export const COBALT = product(12, 'Cobalt Encaustic', 2240);
+export const ALL_PRODUCTS: readonly Product[] = [
+  LAPIS, TERRACOTTA, VERDIGRIS, MARBLE, SAFFRON, OBSIDIAN,
+  SAGE, IVORY, MIDNIGHT, BLUSH, CONFETTI, COBALT,
+];
 
 /** The name of a pattern, e.g. 'Lapis Hexagon'. */
 export type ProductName = string;

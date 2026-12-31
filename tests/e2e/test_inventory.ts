@@ -49,7 +49,7 @@ test.each('the product page shows the product', async ({ loggedInInventoryPage, 
 
   const inventoryPage = await productPage.backToInventory();
 
-  await expect(inventoryPage.itemNames).toHaveCount(6);
+  await expect(inventoryPage.itemNames).toHaveCount(12);
 });
 
 test('the product page adds to the cart', async ({ loggedInInventoryPage, data }) => {

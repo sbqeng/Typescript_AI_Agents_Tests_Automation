@@ -37,7 +37,7 @@ screens need a login:
 # Rule: Reloading the page keeps the user signed in.
 login survives a reload:
   account: Signed in as anna
-  products: 6
+  products: 12
 
 # Rule: Logging out through the menu shows the login form, and another user can log in.
 logout returns to the login page:

@@ -59,6 +59,8 @@ export const test = base.extend<Fixtures & { emptyShopUrl: string; browserProble
     await loginPage.login(ANNA.username, ANNA.password);
     const inventory = new InventoryPage(loginPage.page);
     await expect(inventory.header.account).toHaveText(`Signed in as ${ANNA.username}`);
+    // The name shows before the patterns do, and opening their screen closes an open menu.
+    await expect(inventory.itemNames.first()).toBeVisible();
     await use(inventory);
   },
 

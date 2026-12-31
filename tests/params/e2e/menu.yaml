@@ -16,4 +16,4 @@ reset empties the cart:
 
 # Rule: All patterns in the menu leads from another screen to the inventory.
 all patterns leads to the inventory:
-  count: 6
+  count: 12
