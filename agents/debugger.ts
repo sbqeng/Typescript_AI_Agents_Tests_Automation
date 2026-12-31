@@ -56,6 +56,8 @@ export function brief(error: string): string {
   const once = [...new Set(lines.map((l) => l.replace(/^(\s*)\d+ × /, '$1')))].join('\n').replace(/\n{2,}/g, '\n').trim();
   return own ? `${once}\nat ${own}` : once;
 }
+/** The page is worth its tokens only when something was not found on it. A wrong value is already in the error. */
+const NOT_FOUND = /element\(s\) not found|timeout( of)? \d+ms exceeded/i;
 const plain = (page: string): string => page.replace(/ \[(ref=\w+|cursor=pointer)\]/g, '');
 
 /** Playwright's errors as an agent reads them: the first few, each cut to a readable length. */
@@ -72,7 +74,7 @@ export function showFailures(failures: TestFailure[]): string {
     (f) =>
       `### ${f.title}\n${brief(f.error).slice(0, MAX_ERROR_CHARS)}` +
       (f.log ? once('Errors in the browser and the shop', f.log.slice(0, MAX_LOG_CHARS)) : '') +
-      (f.page ? once('The page when it failed', plain(f.page).slice(0, MAX_PAGE_CHARS)) : ''),
+      (f.page && NOT_FOUND.test(f.error) ? once('The page when it failed', plain(f.page).slice(0, MAX_PAGE_CHARS)) : ''),
   );
   if (failures.length > MAX_FAILURES) shown.push(`(${failures.length - MAX_FAILURES} more failures not shown)`);
   return shown.join('\n\n');

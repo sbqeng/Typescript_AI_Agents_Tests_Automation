@@ -29,8 +29,12 @@ describe('the page at the failure', () => {
     expect(parseReport(report({ path: __filename })).failures).toEqual([{ title: 't', error: 'boom' }]);
   });
 
+  it('is left out when the error already shows what was wrong', () => {
+    expect(showFailures([{ title: 't', error: 'Expected: "1"\nReceived: "2"', page: '- text: x' }])).not.toContain('- text: x');
+  });
+
   it('is shown once, however many failures share it', () => {
-    const failure = { title: 't', error: 'boom', page: '- text: Your cart is empty.' };
+    const failure = { title: 't', error: 'Error: element(s) not found', page: '- text: Your cart is empty.' };
     expect(showFailures([failure, failure]).match(/Your cart is empty/g)).toHaveLength(1);
   });
 });
