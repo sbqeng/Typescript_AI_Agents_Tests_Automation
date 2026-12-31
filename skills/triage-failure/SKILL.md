@@ -18,6 +18,8 @@ Clues:
 - An `expect` mismatch → compare the test's rule (the `# Rule:` comment) with the received value. If the rule is right and the app is wrong, it is an APP_BUG.
 - `net::ERR_`, `ENOTFOUND`, `ECONNREFUSED`, `Executable doesn't exist`, `the shop did not start` → ENVIRONMENT.
 
+- `element(s) not found` → look at the page when it failed. If what the test expects is there, the locator in `src/locators` is wrong, not the site.
+
 ## 2. What a fix may NOT do
 - Do not weaken an assertion to make it pass (removing an `expect`, loosening exact text to a partial match).
 - Do not delete, rename or skip tests or cases, and do not change a `# Rule:` comment.

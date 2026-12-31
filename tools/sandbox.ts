@@ -62,7 +62,7 @@ export function readReport(text: string, log: string): TestRun {
  * Playwright in the container; its report goes to stdout and everything else to stderr. The relay
  * gets no output: a Node process sharing stdout makes it non-blocking, and cat then stops at 64 KB.
  */
-const SCRIPT = 'node /sandbox/relay.mjs >/dev/null 2>&1 & timeout -k 10 "$0" node node_modules/@playwright/test/cli.js test "$@" 1>&2; cat /tmp/report.json';
+const SCRIPT = 'node /sandbox/relay.mjs >/dev/null 2>&1 & timeout -k 10 "$0" node node_modules/@playwright/test/cli.js test "$@" 1>&2; node /sandbox/pages.mjs 1>&2; cat /tmp/report.json';
 
 export const sandboxRunner = (timeoutMs = LIMITS.testRunTimeoutMs): RunTests => async (root, file, reportPath, { grep, repeat } = {}) => {
   const project = `agents-sandbox-${randomBytes(4).toString('hex')}`;

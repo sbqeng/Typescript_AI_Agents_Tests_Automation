@@ -7,6 +7,8 @@ import { LIMITS } from '../config';
 export interface TestFailure {
   title: string;
   error: string;
+  /** What was on the page when it failed, as Playwright's snapshot of it. */
+  page?: string;
 }
 
 export interface TestRun {
@@ -25,8 +27,22 @@ export type RunTests = (root: string, file: string, reportPath: string, options?
 
 export const stripAnsi = (text: string): string => text.replace(/\u001b\[[0-9;]*m/g, '');
 
-/** Results come from Playwright's own JSON report, never from a model's account of them. */
-export function parseReport(report: JSONReport): TestRun {
+type Attachment = JSONReport['suites'][number]['specs'][number]['tests'][number]['results'][number]['attachments'][number];
+
+/** The page snapshot in the error context that Playwright attaches to a failed test. */
+function pageText(attachments: Attachment[] | undefined, read?: (file: string) => string): string | undefined {
+  const context = attachments?.find((a) => a.name === 'error-context');
+  const text = context?.body ? Buffer.from(context.body, 'base64').toString('utf8') : context?.path && read?.(context.path);
+  // Under "Page snapshot", or right after the error when the failed assertion made it. The last one is the page.
+  return text ? [...text.matchAll(/^```yaml\n([\s\S]*?)\n```$/gm)].at(-1)?.[1] : undefined;
+}
+
+/**
+ * Results come from Playwright's own JSON report, never from a model's account of them.
+ * `read` opens a file that the report names. Leave it out for a report from the sandbox: untrusted
+ * code wrote it, so a path in it must not be opened here.
+ */
+export function parseReport(report: JSONReport, read?: (file: string) => string): TestRun {
   const run: TestRun = { passed: 0, failures: [] };
   const visit = (suite: JSONReportSuite, parents: string[]): void => {
     for (const spec of suite.specs) {
@@ -38,7 +54,8 @@ export function parseReport(report: JSONReport): TestRun {
           continue;
         }
         const messages = result?.errors.map((e) => e.message ?? '').filter(Boolean) ?? [];
-        run.failures.push({ title, error: stripAnsi(messages.join('\n\n')) || `status: ${result?.status ?? t.status}` });
+        const page = pageText(result?.attachments, read);
+        run.failures.push({ title, error: stripAnsi(messages.join('\n\n')) || `status: ${result?.status ?? t.status}`, ...(page && { page }) });
       }
     }
     for (const child of suite.suites ?? []) visit(child, [...parents, child.title]);
@@ -50,6 +67,9 @@ export function parseReport(report: JSONReport): TestRun {
 }
 
 /** Run one test file with Playwright and read its JSON report. */
+/** Playwright's own files next to a report that was made on this machine. */
+const readIfThere = (file: string): string => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+
 export const runPlaywright: RunTests = async (root, file, reportPath, { grep, repeat } = {}) => {
   // The tests need no secrets, so don't hand generated code the credentials.
   const { ANTHROPIC_API_KEY: _key, CLAUDE_CODE_OAUTH_TOKEN: _token, ...env } = process.env;
@@ -73,7 +93,7 @@ export const runPlaywright: RunTests = async (root, file, reportPath, { grep, re
   if (!fs.existsSync(reportPath)) {
     return { passed: 0, failures: [{ title: 'starting Playwright', error: stripAnsi(output) || 'no report was written (timeout?)' }] };
   }
-  return parseReport(JSON.parse(fs.readFileSync(reportPath, 'utf8')) as JSONReport);
+  return parseReport(JSON.parse(fs.readFileSync(reportPath, 'utf8')) as JSONReport, readIfThere);
 };
 
 /** Network and browser errors, and what shop/server.ts says when the shop doesn't start. */
