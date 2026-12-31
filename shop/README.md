@@ -24,7 +24,7 @@ The tests start their own shops, so this is only for looking around.
 You need **Python 3.12** or later as `python3`, and **git**.
 
 ```bash
-npm run shop:install   # once, about 1.5 MB
+npm run shop:install   # once, about 1.5 MB; npm run setup does it too
 npm run shop           # then open http://127.0.0.1:8765, and stop with Ctrl+C
 ```
 

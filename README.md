@@ -55,7 +55,7 @@ mindmap
 | Run the tests | [Quick start](#quick-start) |
 | Let the agents write a test | [Create a test with the agents](#create-a-test-with-the-agents) |
 | Open the shop in my browser | [shop/README.md](shop/README.md) |
-| Keep agent-written tests away from my files | [Switch on the sandbox](#switch-on-the-sandbox) |
+| Keep agent-written tests away from my files | [Run in Docker or on your computer](#run-in-docker-or-on-your-computer) |
 | Find out why a test fails | [agents/README.md](agents/README.md#6-debug-an-existing-test) |
 | Write a test myself | [What a test looks like](#what-a-test-looks-like) |
 | Understand or change the agents | **[agents/README.md](agents/README.md)** |
@@ -66,21 +66,29 @@ mindmap
 
 ```mermaid
 flowchart LR
-    A["📦 npm install<br/><i>once</i>"] --> S["🏪 npm run shop:install<br/><i>once, 1.5 MB</i>"] --> B["⚡ npm run test:unit<br/><i>seconds, no browser</i>"] --> C["🧪 npm test<br/><i>everything, 2 minutes</i>"]
+    A["📦 npm run setup<br/><i>once</i>"] --> Q{"Docker?"}
+    Q -->|"yes, the default"| D["🧪 npm test"] --> D1["🔒 Runs in a closed<br/>container"]
+    Q -->|"no"| L["🧪 SANDBOX=off<br/>npm test"] --> L1["⚠️ Runs directly on<br/>your computer"]
 
+    classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
     classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
-    class A,S,B,C test
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    classDef bad fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+    class A,D,L test
+    class Q you
+    class D1 good
+    class L1 bad
 ```
 
-You need **Node.js 22**, **Google Chrome**, **Python 3.12** or later as `python3`, and **git**. For the agents you also need
-**[Claude Code](https://claude.com/claude-code)**, signed in with your subscription.
+**`npm run setup` prepares everything.** It installs the npm packages, checks the programs below, and downloads
+the shop and the Docker images. It installs no program itself, and says how to get what is missing. Run it again at any time.
 
-```bash
-npm install            # once
-npm run shop:install   # once: downloads the shop
-npm run test:unit      # fastest check: no browser, no shop
-npm test               # everything; it starts the shop itself
-```
+| Way | You need | Commands |
+|:---|:---|:---|
+| 🔒 **In Docker**, the default | **Node.js 22**, **git**, **[Docker](#set-up-docker)**, 3.8 GB on disk | `npm run setup`<br/>`npm test` |
+| 💻 **On your computer**, without protection | **Node.js 22**, **git**, **Python 3.12** or later as `python3`, **Google Chrome** | `SANDBOX=off npm run setup`<br/>`SANDBOX=off npm test` |
+
+For the agents you also need **[Claude Code](https://claude.com/claude-code)**, signed in with your subscription.
 
 > [!NOTE]
 > **`npm test` shows failed tests, and that is expected.** Some tests of the shop fail and stay that way:
@@ -90,21 +98,20 @@ To get the latest version later, on the `main` branch:
 
 ```bash
 git pull
-npm install            # only does something when a package changed
-npm run shop:install   # only does something when the shop's version changed
+npm run setup          # only does what is missing
 ```
 
 ---
 
-## Switch on the sandbox
+## Run in Docker or on your computer
 
 ```mermaid
 flowchart TB
-    T["🤖 A test written by an agent"] --> Q{"SANDBOX=docker<br/>in .env?"}
-    Q -->|"no, the default"| L["💻 Runs directly<br/>on your computer"]
-    Q -->|"yes"| B["🔒 Runs in a closed<br/>Docker container"]
-    L --> L1["⚠️ Could read your files<br/>and reach any site"]
+    T["🤖 A test written by an agent"] --> Q{"SANDBOX=off?"}
+    Q -->|"no, the default"| B["🔒 Runs in a closed<br/>Docker container"]
+    Q -->|"yes"| L["💻 Runs directly<br/>on your computer"]
     B --> B1["✅ Can't see your files,<br/>reaches only the shop"]
+    L --> L1["⚠️ Could read your files<br/>and reach any site"]
 
     classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
     classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
@@ -116,17 +123,9 @@ flowchart TB
     class B,B1 good
 ```
 
-**Four steps to switch it on:**
+If Docker isn't ready, `npm test` and the agents stop and say why. They never run the tests on your computer instead.
 
-```mermaid
-flowchart LR
-    A["1️⃣ Check<br/>Docker"] --> B["2️⃣ Download<br/>images and shop"] --> C["3️⃣ Add a line<br/>to .env"] --> D["4️⃣ npm test"] --> E(["🔒 Protected"])
-
-    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
-    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
-    class A,B,C,D test
-    class E good
-```
+### Set up Docker
 
 **1. Check Docker.** Both commands must work without `sudo`:
 
@@ -140,33 +139,20 @@ Compose), then [let your user run it without `sudo`](https://docs.docker.com/eng
 That gives your user, and every program you run, full control of the computer through Docker. The tests in
 the sandbox don't get it.
 
-**2. Download the two images and the shop**, once. The Playwright image is a 1 GB download and takes
-3.7 GB on disk. The Python image, which runs the [shop](shop/README.md), takes 75 MB:
+**2. Download the rest, then try it.** The Playwright image is a 1 GB download and takes 3.7 GB on disk. The Python
+image, which runs the [shop](shop/README.md), takes 75 MB:
 
 ```bash
-grep -oE '(mcr|python)[^ ]+@sha256[^ ]+' sandbox/compose.yaml | xargs -n1 docker pull
-npm run shop:install
-```
-
-**3. Switch it on.** This adds one line to `.env`, a file that stays on your computer:
-
-```bash
-printf '\nSANDBOX=docker\n' >> .env
-```
-
-**4. Try it:**
-
-```bash
+npm run setup
 npm test             # starts with "Running in the sandbox..."
 ```
 
 | Now I want to… | Command |
 |:---|:---|
-| Run the tests or the agents in the sandbox | The same commands as always |
 | Run one file, or tests by name | `npm test -- tests/e2e/test_login.ts` · `npm test -- -g "logout"` |
 | Watch the browser | `SANDBOX=off npx playwright test --headed` |
-| Run once without the sandbox | `SANDBOX=off npm test` (the setting goes **before** the command) |
-| Switch it off again | Delete the `SANDBOX=docker` line from `.env` |
+| Run once without Docker | `SANDBOX=off npm test` (the setting goes **before** the command) |
+| Never use Docker | Add the line `SANDBOX=off` to `.env`, a file that stays on your computer |
 | See if anything was left running | `docker ps -a --filter name=agents-sandbox-` |
 | Remove leftovers, when no tests are running | `docker rm -f $(docker ps -aq --filter name=agents-sandbox-)` |
 | Free the 3.8 GB | `docker rmi $(grep -oE '(mcr\|python)[^ ]+@sha256[^ ]+' sandbox/compose.yaml)` |
@@ -205,7 +191,7 @@ pie showData title Tests per level (28 December 2026)
 
 | Level | Folder | What it checks | Needs |
 |:---|:---|:---|:---|
-| **e2e** | `tests/e2e/` | Login, sorting, search, cart, checkout, my orders, menu | Chrome, the shop |
+| **e2e** | `tests/e2e/` | Login, sorting, search, cart, checkout, my orders, menu | A browser, the shop |
 | **api** | `tests/api/` | Signing in, products, orders from placing to cancelling | The shop |
 | **unit** | `tests/unit/` | Prices and discounts, checkout details, locator lookup | Nothing |
 
@@ -239,7 +225,7 @@ mindmap
       npm run sandbox
       npm run test:sandbox
     🏪 Shop
-      npm run shop:install
+      npm run setup
       npm run shop
     🔧 Checks
       npm run typecheck
@@ -248,23 +234,24 @@ mindmap
 
 | Command | What it does |
 |:---|:---|
-| `npm test` | Run all tests |
+| `npm run setup` | Check this computer, then download the packages, the shop and the Docker images. With `SANDBOX=off` in front, prepare to run without Docker |
+| `npm test` | Run all tests, in Docker |
 | `npm run test:unit` · `test:api` · `test:e2e` | Run one level |
-| `npx playwright test tests/e2e/test_login.ts` | Run one file |
-| `npx playwright test -g "logout"` | Run tests by name |
-| `npx playwright test --headed` | Watch the browser while tests run |
-| `allure serve allure-results` | Open the report (needs the Allure command-line tool) |
+| `npm test -- tests/e2e/test_login.ts` | Run one file |
+| `npm test -- -g "logout"` | Run tests by name |
+| `SANDBOX=off npx playwright test --headed` | Watch the browser while tests run, on this machine |
+| `allure serve allure-results` | Open the report of a run with `SANDBOX=off` (needs the Allure command-line tool) |
 | `npm run agent -- "goal"` | Let the agents write a test |
 | `npm run debug -- "test name" --runs 5` | Run a test 5 times in a row, find why it fails and propose a fix. Add `--fix` to save it |
 | `npm run typecheck` | Check the types |
-| `npm run sandbox` | Run the tests in a [closed container](sandbox/README.md) that reaches only the shop |
-| `SANDBOX=off npm test` | Run on this machine when `.env` switches the sandbox on. The setting goes before the command, not after it |
+| `SANDBOX=off npm test` | Run on this machine, without Docker. The setting goes before the command, not after it |
+| `npm run sandbox` | Run the tests in the [closed container](sandbox/README.md), also when `.env` says `SANDBOX=off` |
 | `npm run test:sandbox` | Try harmless attacks on the sandbox, which must stop them |
-| `npm run shop:install` · `npm run shop` | Download [Mosaic Market](shop/README.md) once, then open it on this machine |
+| `npm run shop` | Open [Mosaic Market](shop/README.md) on this machine. `npm run shop:install` downloads only the shop |
 | `npm run test:framework` | Test the agents themselves, without using Claude |
 
 > [!NOTE]
-> With the sandbox on, the `npx playwright test` commands need `SANDBOX=off` in front.
+> The `npx playwright test` commands need `SANDBOX=off` in front, because they run on this machine.
 >
 > Run a single test with `-g "invalid login: empty password"`. Filters like `file.ts:42` don't work here, because
 > Playwright sees every test as declared in `tests/cases.ts`.
@@ -437,7 +424,7 @@ flowchart LR
 ├── skills/             the instructions the agents follow
 ├── tools/              checks, test runner, Claude Code connection
 ├── shop/               starts the shop next to the tests
-├── sandbox/            a closed container for agent-written tests, off by default
+├── sandbox/            the closed Docker container that the tests run in
 ├── framework_tests/    tests of the agents
 ├── .shop/              the downloaded shop (not in git)
 ├── runs/               a folder for every agent run (not in git)

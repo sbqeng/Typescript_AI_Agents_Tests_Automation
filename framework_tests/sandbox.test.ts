@@ -12,9 +12,10 @@ import { readReport, requireSandbox, sandboxImages } from '../tools/sandbox';
 const root = path.resolve(__dirname, '..');
 
 describe('SANDBOX setting', () => {
-  it('is off unless it is set', () => {
-    expect(sandboxMode({})).toBe('off');
-    expect(sandboxMode({ SANDBOX: 'docker' })).toBe('docker');
+  it('is Docker unless it is off', () => {
+    expect(sandboxMode({})).toBe('docker');
+    expect(sandboxMode({ SANDBOX: '' })).toBe('docker');
+    expect(sandboxMode({ SANDBOX: 'off' })).toBe('off');
   });
 
   it('refuses a value it does not know, instead of running without the sandbox', () => {
@@ -22,11 +23,11 @@ describe('SANDBOX setting', () => {
   });
 
   it('stops with the reason when Docker is missing', () => {
-    expect(() => requireSandbox('no-such-docker')).toThrow('The sandbox is on (SANDBOX=docker), but Docker is not running');
+    expect(() => requireSandbox('no-such-docker')).toThrow('The tests run in Docker, but Docker is not running');
   });
 });
 
-describe('SANDBOX=docker in .env', () => {
+describe('SANDBOX in .env', () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'setting-'));
   fs.writeFileSync(path.join(folder, '.env'), 'SANDBOX=docker\nANTHROPIC_API_KEY=dummy\n');
   afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
@@ -38,10 +39,11 @@ describe('SANDBOX=docker in .env', () => {
   });
 
   it.each([
-    ['set in the shell', root, { SANDBOX: 'docker' }],
-    ['misspelled', root, { SANDBOX: 'Docker' }],
-    ['set in .env', folder, {}],
-  ])('stops Playwright started directly, when it is %s', (_how, project, extra) => {
+    ['not set', root, {}],
+    ['empty', root, { SANDBOX: '' }],
+    ['misspelled', root, { SANDBOX: 'Off' }],
+    ['docker in .env', folder, {}],
+  ])('stops Playwright started directly, when SANDBOX is %s', (_how, project, extra) => {
     if (project === folder) {
       fs.copyFileSync(path.join(root, 'playwright.config.ts'), path.join(folder, 'playwright.config.ts'));
       fs.symlinkSync(path.join(root, 'node_modules'), path.join(folder, 'node_modules'));
@@ -50,7 +52,7 @@ describe('SANDBOX=docker in .env', () => {
     const cli = path.join(root, 'node_modules/@playwright/test/cli.js');
     const run = spawnSync(process.execPath, [cli, 'test', '--list'], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8' });
     expect(run.status).toBe(1);
-    expect(run.stdout + run.stderr).toContain('SANDBOX is on, so tests may not run directly on this machine.');
+    expect(run.stdout + run.stderr).toContain('The tests run in Docker, so they may not run directly on this machine.');
   });
 });
 

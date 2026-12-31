@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "setup": "npm install && tsx scripts/setup.ts",
     "test": "tsx scripts/test.ts",
     "test:unit": "tsx scripts/test.ts --grep @unit",
     "test:api": "tsx scripts/test.ts --grep @api",

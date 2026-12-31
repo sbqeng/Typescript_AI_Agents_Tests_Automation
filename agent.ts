@@ -27,7 +27,8 @@ AGENT_VERIFIER_MODEL, to <provider>:<model>, where <provider> is:
   anthropic     the Claude API; needs ANTHROPIC_API_KEY, from the environment or a .env file
   ollama        a local model, e.g. ollama:qwen3.5-16k
 
-Set SANDBOX=docker to run the tests in a closed container that reaches only the shop: see sandbox/README.md.`;
+The tests run in a closed Docker container that reaches only the shop: see sandbox/README.md.
+Set SANDBOX=off to run them directly on this machine.`;
 
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -89,7 +90,7 @@ async function main(): Promise<number> {
 }
 
 const whereTestsRun = (runTests: RunTests): string =>
-  runTests === runPlaywright ? 'tests run on this machine (SANDBOX=off)' : 'tests run in the sandbox (SANDBOX=docker)';
+  runTests === runPlaywright ? 'tests run on this machine (SANDBOX=off)' : 'tests run in the sandbox, in Docker';
 
 function showExpectationChanges(changes: string[]): void {
   if (changes.length === 0) return;

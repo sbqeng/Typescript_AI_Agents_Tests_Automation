@@ -37,9 +37,9 @@ export function sandboxSetting(root: string, env: NodeJS.ProcessEnv = process.en
   return env.SANDBOX ?? (fs.existsSync(file) ? parseEnv(fs.readFileSync(file, 'utf8')).SANDBOX : undefined);
 }
 
-/** Where tests run: `off` is on this machine, `docker` is in the sandbox (sandbox/README.md). */
+/** Where tests run: in the sandbox (sandbox/README.md), unless SANDBOX=off says on this machine. */
 export function sandboxMode(env: NodeJS.ProcessEnv = process.env): 'off' | 'docker' {
-  const mode = env.SANDBOX || 'off';
+  const mode = env.SANDBOX || 'docker';
   if (mode !== 'off' && mode !== 'docker') throw new Error(`Unknown SANDBOX "${mode}". Use docker or off.`);
   return mode;
 }

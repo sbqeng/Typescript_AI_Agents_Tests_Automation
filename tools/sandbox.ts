@@ -25,20 +25,26 @@ export const sandboxImages = (): string[] => {
   return images;
 };
 
-/** Why the sandbox can't run here, or undefined when it can. */
-export function sandboxProblem(docker = 'docker'): string | undefined {
-  const works = (...args: string[]): boolean => spawnSync(docker, args, { stdio: 'ignore', timeout: 30_000 }).status === 0;
-  if (!works('info')) return 'Docker is not running, or this user may not use it.';
-  if (!works('compose', 'version')) return 'Docker Compose is not installed.';
-  const missing = sandboxImages().filter((image) => !works('image', 'inspect', image));
-  if (missing.length) return `not all of its images are downloaded yet (Playwright takes 3.7 GB on disk, Python 75 MB). Run:\n${missing.map((image) => `  docker pull ${image}`).join('\n')}`;
-  return shopProblem();
+const works = (docker: string, ...args: string[]): boolean => spawnSync(docker, args, { stdio: 'ignore', timeout: 30_000 }).status === 0;
+
+/** Why Docker can't be used here, or undefined when it can. */
+export function dockerProblem(docker = 'docker'): string | undefined {
+  if (!works(docker, 'info')) return 'Docker is not running, or this user may not use it.';
+  if (!works(docker, 'compose', 'version')) return 'Docker Compose is not installed.';
+  return undefined;
 }
 
-/** Stops the command when the sandbox was asked for and can't run. It never runs the tests outside instead. */
+export const missingImages = (docker = 'docker'): string[] => sandboxImages().filter((image) => !works(docker, 'image', 'inspect', image));
+
+/** Why the sandbox can't run here, or undefined when it can. */
+export function sandboxProblem(docker?: string): string | undefined {
+  return dockerProblem(docker) ?? (missingImages(docker).length ? 'not all Docker images are downloaded yet.' : shopProblem());
+}
+
+/** Stops the command when the sandbox can't run. It never runs the tests outside instead. */
 export function requireSandbox(docker?: string): void {
   const problem = sandboxProblem(docker);
-  if (problem) throw new Error(`The sandbox is on (SANDBOX=docker), but ${problem}`);
+  if (problem) throw new Error(`The tests run in Docker, but ${problem}\nTo check and download everything, run:\n  npm run setup\nTo run directly on this machine instead, without its protection, put SANDBOX=off in front of the command.`);
 }
 
 /** Read a report that untrusted code may have written. Anything but a real report is one failure. */

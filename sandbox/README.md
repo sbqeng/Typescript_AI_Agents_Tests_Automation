@@ -52,33 +52,31 @@ The checks are in [tools/checks.ts](../tools/checks.ts).
 
 ```mermaid
 flowchart TB
-    Q{"SANDBOX=docker<br/>in .env?"}
-    Q -->|"no, the default"| OFF["💻 Everything runs<br/>on your computer"]
-    Q -->|"yes"| ON["🔒 npm test and the agents<br/>run in the sandbox"]
+    Q{"SANDBOX=off?"}
+    Q -->|"yes"| OFF["💻 Everything runs<br/>on your computer"]
+    Q -->|"no, the default"| ON["🔒 npm test and the agents<br/>run in the sandbox"]
     ON --> D{"Docker running?"}
     D -->|"yes"| RUN(["✅ Tests run inside"])
     D -->|"no"| STOP(["🛑 Stops with a message,<br/>never runs outside"])
-    ON --> X["SANDBOX=off before<br/>one command"] --> OFF
 
     classDef you fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
     classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
     classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
     classDef bad fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
-    class Q,D,X you
+    class Q,D you
     class ON test
     class RUN good
     class OFF,STOP bad
 ```
 
-It is **off by default**. To switch it on for everything, put `SANDBOX=docker` in `.env`. Then the agents
-and `npm test` use the sandbox, and Playwright refuses to run a test directly on your machine, also from
-an editor. To watch a browser or use another Playwright option, put `SANDBOX=off` in front of that one
+It is **on by default**. The agents and `npm test` use the sandbox, and Playwright refuses to run a test
+directly on your machine, also from an editor. To switch it off for everything, put `SANDBOX=off` in `.env`. To watch a browser or use another Playwright option, put `SANDBOX=off` in front of that one
 command, after reading the test.
 
 For one command only:
 
 ```bash
-SANDBOX=docker npm run debug -- "logout returns to the login page"
+SANDBOX=off npm run debug -- "logout returns to the login page"
 ```
 
 The setting goes **before** the command:
@@ -92,10 +90,10 @@ The wrong form breaks nothing. It stops and prints the right one.
 
 ## Set it up once
 
-The steps and commands are in the [main README](../README.md#switch-on-the-sandbox).
+The steps and commands are in the [main README](../README.md#set-up-docker).
 
 You need Docker with Compose, usable without `sudo`. The images take 3.8 GB on disk. If an image or the
-shop is missing, the command stops and prints the exact command to run.
+shop is missing, the command stops and asks you to run `npm run setup`.
 
 ## What a test can and can't do
 
@@ -134,7 +132,7 @@ your machine instead.
 
 | Command | What it does |
 |:---|:---|
-| `npm test`, `npm run test:e2e`, ... | With `SANDBOX=docker`, run in the sandbox. They take a file or folder, and `--grep` |
+| `npm test`, `npm run test:e2e`, ... | Run in the sandbox, unless `SANDBOX=off` is set. They take a file or folder, and `--grep` |
 | `npm run sandbox` | Runs the whole suite in the sandbox, whatever the setting. Also takes a folder or file, and a test name: `npm run sandbox -- tests/e2e logout` |
 | `npm run test:sandbox` | Runs harmless attacks on this machine, where they work, then in the sandbox, which must stop them |
 
@@ -176,8 +174,8 @@ mindmap
 ```
 
 - **A test can lie about its result.** The report is written where the test runs, so harmful code could
-  claim that it passed. That can't be prevented from inside the same container. It gains little: with
-  the setting on, the saved test runs in the sandbox every time. Still, read a new test before you
+  claim that it passed. That can't be prevented from inside the same container. It gains little: unless
+  you switch it off, the saved test runs in the sandbox every time. Still, read a new test before you
   trust its green result.
 - **An allowed site stays reachable.** None is allowed now. If you add one, a test can send it anything that it can read, which is the
   project's own tests and page objects. The proxy sees the site's name, not the content.
