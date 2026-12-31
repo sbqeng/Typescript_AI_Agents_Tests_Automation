@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { emptyShop, installShop, shopFolder, shopForWorker, shopProblem, startShop, type Shop } from '../shop/server';
+import { localUrl } from '../shop/address';
 
 const root = path.resolve(__dirname, '..');
 
@@ -71,6 +72,6 @@ describe('the shop', () => {
 describe('the shop of a worker in the sandbox', () => {
   it('is the one that the sandbox started for it', async () => {
     const urls = await Promise.all([0, 1].map(async (n) => (await shopForWorker(n, { SANDBOX_SHOP_PORT: '8800' })).url));
-    expect(urls).toEqual(['http://127.0.0.1:8800', 'http://127.0.0.1:8801']);
+    expect(urls).toEqual([localUrl(8800), localUrl(8801)]);
   });
 });

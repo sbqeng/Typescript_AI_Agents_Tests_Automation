@@ -361,7 +361,7 @@ It differs from the plan below in five ways:
 - It uses the image's Chromium, not Google Chrome.
 - The attacks are in `framework_tests/sandbox.docker.ts`, run by `npm run test:sandbox`.
 
-It is still `off` by default.
+It is on by default since 2026-12-31. `SANDBOX=off` runs the tests on your machine.
 
 Generated tests run in a container that has no access to your home folder or secrets, and can
 reach only the sites the suite needs.

@@ -515,7 +515,6 @@ quadrantChart
     G12: [0.42, 0.45]
     G13: [0.18, 0.12]
     G14: [0.08, 0.95]
-    G15: [0.55, 0.78]
     G16: [0.2, 0.55]
 ```
 
@@ -527,7 +526,6 @@ quadrantChart
 | **G2** | Nothing proves a passing test **can fail** | A test that checks the wrong thing passes and is kept. The README warns about this, but nothing checks it | – | A reviewer agent that lists gaps, and a code check that runs the test against a broken state, e.g. as the `problem` account | 0 to 1 |
 | **G3** | A fix can raise a **timeout** unnoticed | One flaky fix added a 15 s wait. Slow tests hide slow pages | [checks.ts](../../tools/checks.ts) has no rule on `timeout:` options | Show new or larger timeouts as a ⚠ warning, or refuse ones above a limit | 0 |
 | **G4** | The ⚠ "expected values changed" warning is **too broad** | It also fires when only the waiting changes, so real changes get lost in noise | `expectationChanges` in [checks.ts](../../tools/checks.ts) | Compare expected values, not the whole assertion | 0 |
-| **G15** | The debugger and verifier see only the **error text** | For UI failures, the page's state at the failure is the best evidence. Traces are saved but never shown to them | `parseReport` in [test_runner.ts](../../tools/test_runner.ts) keeps only messages; `trace: 'retain-on-failure'` | Pass the page snapshot Playwright saves on failure | 0 |
 
 ### Cost and measurement
 
@@ -561,10 +559,12 @@ quadrantChart
 flowchart LR
     A["G14<br/>real runs"] --> B["G1<br/>run 3 times"]
     B --> C["G5 + G16<br/>measure every run"]
-    C --> D["G15<br/>page snapshot"]
-    D --> E["G3 + G4<br/>warnings"]
+    C --> E["G3 + G4<br/>warnings"]
     E --> F["G2<br/>prove it can fail"]
 ```
+
+G15 is closed. For each failed test, and only for it, the debugger and the verifier now get the text that was on
+the page (when something was not found on it), failed requests, console errors, and the shop's warnings and errors.
 
 Real runs come first, because they show which gaps actually happen. Measuring comes before the
 larger changes, so you can see whether each one helps.

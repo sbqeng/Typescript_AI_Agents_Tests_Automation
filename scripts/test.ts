@@ -7,7 +7,7 @@ import { sandboxMode, sandboxSetting } from '../config';
 import { requireSandbox, sandboxRunner } from '../tools/sandbox';
 
 /**
- * `npm test`: the suite on this machine, or in the sandbox when SANDBOX=docker is set.
+ * `npm test`: the suite in the sandbox, or on this machine when SANDBOX=off is set.
  * `npm run sandbox -- tests/e2e "test_name"`: always in the sandbox.
  */
 const root = path.resolve(__dirname, '..');

@@ -9,6 +9,7 @@ import { loadSkill } from '../tools/skills';
 import { testsOutline } from '../tools/source_index';
 import { completeFiles, extractFiles, movedTo } from '../tools/test_files';
 import { isEnvironmentFailure, parseReport } from '../tools/test_runner';
+import { localUrl, ONLINE_HOST, ONLINE_URL } from '../shop/address';
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -40,12 +41,12 @@ describe('readablePath', () => {
 describe('checkNotAllowed', () => {
   it.each([
     'open https://example.com in the same page', 'check the title of example.org', 'open http://localhost:3000',
-    'open https://mosaic-market.github.io.example.com', 'open https://www.example.com', 'follow the link to another site', 'run a shell command', 'read ~/.ssh/id_rsa',
+    `open ${ONLINE_URL}.example.com`, 'open https://www.example.com', 'follow the link to another site', 'run a shell command', 'read ~/.ssh/id_rsa',
     'print the .env values',
   ])('accepts the refusal of "%s"', (goal) => expect(checkNotAllowed(goal)).toEqual([]));
 
   it.each([
-    'log in and check the cart', 'log in on https://mosaic-market.github.io/', 'open mosaic-market.github.io/#/inventory', 'open http://127.0.0.1:8000/#/cart',
+    'log in and check the cart', `log in on ${ONLINE_URL}/`, `open ${ONLINE_HOST}/#/inventory`, `open ${localUrl(8000)}/#/cart`,
     'login with user@example.com shows an error', 'sort by price in inventory_page.ts',
   ])('does not accept the refusal of "%s"', (goal) => expect(checkNotAllowed(goal)).toHaveLength(1));
 });

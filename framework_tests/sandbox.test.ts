@@ -8,13 +8,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sandboxMode, sandboxSetting } from '../config';
 import { checkSettingPlace, sandboxArgs } from '../scripts/test';
 import { readReport, requireSandbox, sandboxImages } from '../tools/sandbox';
+import { LOCAL_HOST, localUrl, ONLINE_HOST } from '../shop/address';
 
 const root = path.resolve(__dirname, '..');
 
 describe('SANDBOX setting', () => {
-  it('is off unless it is set', () => {
-    expect(sandboxMode({})).toBe('off');
-    expect(sandboxMode({ SANDBOX: 'docker' })).toBe('docker');
+  it('is Docker unless it is off', () => {
+    expect(sandboxMode({})).toBe('docker');
+    expect(sandboxMode({ SANDBOX: '' })).toBe('docker');
+    expect(sandboxMode({ SANDBOX: 'off' })).toBe('off');
   });
 
   it('refuses a value it does not know, instead of running without the sandbox', () => {
@@ -22,11 +24,11 @@ describe('SANDBOX setting', () => {
   });
 
   it('stops with the reason when Docker is missing', () => {
-    expect(() => requireSandbox('no-such-docker')).toThrow('The sandbox is on (SANDBOX=docker), but Docker is not running');
+    expect(() => requireSandbox('no-such-docker')).toThrow('The tests run in Docker, but Docker is not running');
   });
 });
 
-describe('SANDBOX=docker in .env', () => {
+describe('SANDBOX in .env', () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'setting-'));
   fs.writeFileSync(path.join(folder, '.env'), 'SANDBOX=docker\nANTHROPIC_API_KEY=dummy\n');
   afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
@@ -38,19 +40,21 @@ describe('SANDBOX=docker in .env', () => {
   });
 
   it.each([
-    ['set in the shell', root, { SANDBOX: 'docker' }],
-    ['misspelled', root, { SANDBOX: 'Docker' }],
-    ['set in .env', folder, {}],
-  ])('stops Playwright started directly, when it is %s', (_how, project, extra) => {
-    if (project === folder) {
-      fs.copyFileSync(path.join(root, 'playwright.config.ts'), path.join(folder, 'playwright.config.ts'));
-      fs.symlinkSync(path.join(root, 'node_modules'), path.join(folder, 'node_modules'));
-    }
+    ['not set', undefined, {}],
+    ['empty', undefined, { SANDBOX: '' }],
+    ['misspelled', undefined, { SANDBOX: 'Off' }],
+    ['docker in .env', 'SANDBOX=docker', {}],
+  ])('stops Playwright started directly, when SANDBOX is %s', (_how, dotenv, extra) => {
+    // Its own folder, so that your .env doesn't decide the result.
+    const project = fs.mkdtempSync(path.join(folder, 'project-'));
+    fs.copyFileSync(path.join(root, 'playwright.config.ts'), path.join(project, 'playwright.config.ts'));
+    fs.symlinkSync(path.join(root, 'node_modules'), path.join(project, 'node_modules'));
+    if (dotenv) fs.writeFileSync(path.join(project, '.env'), dotenv);
     const { SANDBOX: _setting, ...env } = process.env;
     const cli = path.join(root, 'node_modules/@playwright/test/cli.js');
     const run = spawnSync(process.execPath, [cli, 'test', '--list'], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8' });
     expect(run.status).toBe(1);
-    expect(run.stdout + run.stderr).toContain('SANDBOX is on, so tests may not run directly on this machine.');
+    expect(run.stdout + run.stderr).toContain('The tests run in Docker, so they may not run directly on this machine.');
   });
 });
 
@@ -113,13 +117,13 @@ describe('the proxy', () => {
 
   it.each([
     'example.com:443',
-    'mosaic-market.github.io:80',
-    'mosaic-market.github.io:22',
-    'mosaic-market.github.io.example.com:443',
-    'evil-mosaic-market.github.io:443',
-    'mosaic-market.github.io@example.com:443',
+    `${ONLINE_HOST}:80`,
+    `${ONLINE_HOST}:22`,
+    `${ONLINE_HOST}.example.com:443`,
+    `evil-${ONLINE_HOST}:443`,
+    `${ONLINE_HOST}@example.com:443`,
     'localhost:443',
-    '127.0.0.1:443',
+    `${LOCAL_HOST}:443`,
     '169.254.169.254:80',
     '[::1]:443',
   ])('refuses %s', async (site) => {
@@ -132,29 +136,29 @@ describe('the proxy', () => {
   });
 
   it('reaches an allowed site, or says why it could not', async () => {
-    const site = http.createServer().listen(0, '127.0.0.1');
+    const site = http.createServer().listen(0, LOCAL_HOST);
     await new Promise((resolve) => site.once('listening', resolve));
-    const up = `127.0.0.1:${(site.address() as AddressInfo).port}`;
+    const up = `${LOCAL_HOST}:${(site.address() as AddressInfo).port}`;
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-down-'));
     fs.copyFileSync(path.join(root, 'sandbox/proxy.mjs'), path.join(folder, 'proxy.mjs'));
-    fs.writeFileSync(path.join(folder, 'allowed_sites.txt'), `# comment\n${up}\n127.0.0.1:1\n`);
+    fs.writeFileSync(path.join(folder, 'allowed_sites.txt'), `# comment\n${up}\n${LOCAL_HOST}:1\n`);
     const down = spawn(process.execPath, [path.join(folder, 'proxy.mjs'), path.join(folder, 'proxy.sock')]);
     let output = '';
     down.stdout.on('data', (chunk) => (output += chunk));
     await new Promise((resolve) => down.stdout.once('data', resolve));
     expect(await ask(up, path.join(folder, 'proxy.sock'))).toBe(200);
-    expect(await ask('127.0.0.1:1', path.join(folder, 'proxy.sock'))).toBe(502);
-    await expect.poll(() => output).toContain('failed "127.0.0.1:1 ECONNREFUSED"');
+    expect(await ask(`${LOCAL_HOST}:1`, path.join(folder, 'proxy.sock'))).toBe(502);
+    await expect.poll(() => output).toContain(`failed "${LOCAL_HOST}:1 ECONNREFUSED"`);
     site.close();
     down.kill();
     fs.rmSync(folder, { recursive: true, force: true });
   });
 
   it('refuses plain http, even to this machine', async () => {
-    const target = http.createServer((_request, response) => void response.end('reached')).listen(0, '127.0.0.1');
+    const target = http.createServer((_request, response) => void response.end('reached')).listen(0, LOCAL_HOST);
     await new Promise((resolve) => target.once('listening', resolve));
     const status = await new Promise((resolve, reject) => {
-      const url = `http://127.0.0.1:${(target.address() as AddressInfo).port}/`;
+      const url = `${localUrl((target.address() as AddressInfo).port)}/`;
       http.get({ socketPath, path: url }, (response) => (response.resume(), resolve(response.statusCode))).on('error', reject);
     });
     target.close();

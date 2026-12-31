@@ -651,5 +651,5 @@ It adds one Claude call to every passing run.
 | `Unknown model` | Write it as `<provider>:<model>`, e.g. `claude-code:sonnet` |
 | Status `blocked` | Add the method it names to `src/pages/`, then run again |
 | `This command writes tests…` | You asked `npm run agent` to debug a test. Use the `npm run debug` command it prints |
-| `There is no test called …` | Check the name with `npx playwright test --list` |
+| `There is no test called …` | Check the name with `SANDBOX=off npx playwright test --list`, which runs no test |
 | The test is too big | Say what you want: `"add one positive test that…"` |

@@ -41,6 +41,7 @@ services:
       - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${PROJECT_ROOT:?}/tsconfig.json", target: /project/tsconfig.json }
       - { type: bind, read_only: true, bind: { create_host_path: false }, source: "${PROJECT_ROOT:?}/playwright.config.ts", target: /project/playwright.config.ts }
       - { type: bind, read_only: true, bind: { create_host_path: false }, source: ./relay.mjs, target: /sandbox/relay.mjs }
+      - { type: bind, read_only: true, bind: { create_host_path: false }, source: ./pages.mjs, target: /sandbox/pages.mjs }
       - { type: bind, read_only: true, bind: { create_host_path: false }, source: ../shop, target: /project/shop }
       - { type: volume, read_only: true, source: proxy, target: /proxy }
       - { type: volume, read_only: true, source: shops, target: /shops }
