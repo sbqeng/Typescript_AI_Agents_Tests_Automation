@@ -66,10 +66,10 @@ export function parseReport(report: JSONReport, read?: (file: string) => string)
   return run;
 }
 
-/** Run one test file with Playwright and read its JSON report. */
 /** Playwright's own files next to a report that was made on this machine. */
 const readIfThere = (file: string): string => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
 
+/** Run one test file with Playwright and read its JSON report. */
 export const runPlaywright: RunTests = async (root, file, reportPath, { grep, repeat } = {}) => {
   // The tests need no secrets, so don't hand generated code the credentials.
   const { ANTHROPIC_API_KEY: _key, CLAUDE_CODE_OAUTH_TOKEN: _token, ...env } = process.env;
