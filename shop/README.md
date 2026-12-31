@@ -56,6 +56,20 @@ start from an empty shop.
 The online shop, `mosaic-market.github.io`, isn't used: its backend runs inside the browser, so it has
 no API to test.
 
+## What a failed test reports
+
+```mermaid
+flowchart LR
+    F["🧪 A test fails"] --> B["🌐 Browser<br/>failed requests, errors"] --> A["🤖 Agents"]
+    F --> S["🏪 Shop<br/>warnings, errors"] --> A
+
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    class F,B,S test
+```
+
+`serve.py` keeps the shop's last warnings and errors since it was emptied, and gives them at `/api/test/log`.
+Of a traceback it keeps the shop's own lines. A test that passes reports nothing.
+
 ## Take a newer version of the shop
 
 ```mermaid

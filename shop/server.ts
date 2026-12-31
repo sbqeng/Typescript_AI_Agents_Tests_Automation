@@ -111,6 +111,15 @@ export async function shopForWorker(parallelIndex: number, env: NodeJS.ProcessEn
   return { url: `http://127.0.0.1:${Number(env.SANDBOX_SHOP_PORT) + parallelIndex}`, stop: async () => {} };
 }
 
+/** The shop's warnings and errors since it was last emptied (shop/serve.py). Never fails a test. */
+export async function shopLog(url: string): Promise<string[]> {
+  try {
+    return (await (await fetch(`${url}/api/test/log`)).json()) as string[];
+  } catch {
+    return [];
+  }
+}
+
 /** Remove every order. Carts and sign-ins live in the browser, which is new for each test. */
 export async function emptyShop(url: string): Promise<void> {
   const response = await fetch(`${url}/api/test/reset`, { method: 'POST' });

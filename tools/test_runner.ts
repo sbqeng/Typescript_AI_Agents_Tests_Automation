@@ -9,6 +9,8 @@ export interface TestFailure {
   error: string;
   /** What was on the page when it failed, as Playwright's snapshot of it. */
   page?: string;
+  /** Errors of the browser and the shop during the test (src/utils/evidence.ts). */
+  log?: string;
 }
 
 export interface TestRun {
@@ -37,6 +39,11 @@ function pageText(attachments: Attachment[] | undefined, read?: (file: string) =
   return text ? [...text.matchAll(/^```yaml\n([\s\S]*?)\n```$/gm)].at(-1)?.[1] : undefined;
 }
 
+function logText(attachments: Attachment[] | undefined): string | undefined {
+  const body = attachments?.find((a) => a.name === 'evidence')?.body;
+  return body ? Buffer.from(body, 'base64').toString('utf8') : undefined;
+}
+
 /**
  * Results come from Playwright's own JSON report, never from a model's account of them.
  * `read` opens a file that the report names. Leave it out for a report from the sandbox: untrusted
@@ -55,7 +62,8 @@ export function parseReport(report: JSONReport, read?: (file: string) => string)
         }
         const messages = result?.errors.map((e) => e.message ?? '').filter(Boolean) ?? [];
         const page = pageText(result?.attachments, read);
-        run.failures.push({ title, error: stripAnsi(messages.join('\n\n')) || `status: ${result?.status ?? t.status}`, ...(page && { page }) });
+        const log = logText(result?.attachments);
+        run.failures.push({ title, error: stripAnsi(messages.join('\n\n')) || `status: ${result?.status ?? t.status}`, ...(page && { page }), ...(log && { log }) });
       }
     }
     for (const child of suite.suites ?? []) visit(child, [...parents, child.title]);

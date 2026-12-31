@@ -1,6 +1,7 @@
 import { test as base, expect } from '@playwright/test';
-import { emptyShop, shopForWorker } from '../shop/server';
+import { emptyShop, shopForWorker, shopLog } from '../shop/server';
 import { ShopApi } from '../src/api/client';
+import { collectProblems, evidence } from '../src/utils/evidence';
 import { ANNA, BOB } from '../src/data/users';
 import { InventoryPage } from '../src/pages/inventory_page';
 import { LoginPage } from '../src/pages/login_page';
@@ -18,7 +19,7 @@ interface Fixtures {
   bobApi: ShopApi;
 }
 
-export const test = base.extend<Fixtures & { emptyShopUrl: string }, { shopUrl: string }>({
+export const test = base.extend<Fixtures & { emptyShopUrl: string; browserProblems: string[] }, { shopUrl: string }>({
   // One shop for each worker (shop/README.md), without orders for each test. A unit test starts none.
   shopUrl: [
     async ({}, use, { parallelIndex }) => {
@@ -29,14 +30,21 @@ export const test = base.extend<Fixtures & { emptyShopUrl: string }, { shopUrl: 
     { scope: 'worker' },
   ],
 
-  emptyShopUrl: async ({ shopUrl }, use) => {
+  browserProblems: async ({}, use) => use([]),
+
+  // For a test that fails, and only then: what went wrong in the browser and in the shop. The agents read it.
+  emptyShopUrl: async ({ shopUrl, browserProblems }, use, testInfo) => {
     await emptyShop(shopUrl);
     await use(shopUrl);
+    if (testInfo.status === testInfo.expectedStatus) return;
+    const body = evidence(browserProblems, await shopLog(shopUrl));
+    await testInfo.attach('evidence', { body, contentType: 'text/plain' });
   },
 
   // Not the baseURL option: Playwright reads it for every test, so unit tests would start a shop too.
-  context: async ({ browser, emptyShopUrl }, use) => {
+  context: async ({ browser, emptyShopUrl, browserProblems }, use) => {
     const context = await browser.newContext({ baseURL: emptyShopUrl });
+    collectProblems(context, browserProblems);
     await use(context);
     await context.close();
   },

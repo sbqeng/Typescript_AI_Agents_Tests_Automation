@@ -563,7 +563,8 @@ flowchart LR
     E --> F["G2<br/>prove it can fail"]
 ```
 
-G15 is closed: the debugger and the verifier now get the text that was on the page when a test failed.
+G15 is closed. For each failed test, and only for it, the debugger and the verifier now get the text that was on
+the page, failed requests, console errors, and the shop's warnings and errors.
 
 Real runs come first, because they show which gaps actually happen. Measuring comes before the
 larger changes, so you can see whether each one helps.
