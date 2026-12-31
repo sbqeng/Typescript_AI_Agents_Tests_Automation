@@ -82,3 +82,29 @@ test.each('the cart stops at the sheets left', async ({ loggedInInventoryPage, d
   await expect(cartPage.quantity(data.product)).toHaveText(data.quantity);
   await expect(cartPage.header.cartBadge).toHaveText(data.quantity);
 });
+
+test('ordering the last sheets sells a pattern out', async ({ loggedInInventoryPage, data }) => {
+  await loggedInInventoryPage.addToCart(data.product);
+  const cartPage = await loggedInInventoryPage.header.goToCart();
+  await cartPage.increase(data.product, data.plus);
+  const infoPage = await cartPage.goToCheckout();
+  await infoPage.fillInfo({ firstName: data.firstName, lastName: data.lastName, postalCode: data.postalCode });
+  const overviewPage = await infoPage.continueToOverview();
+  const completePage = await overviewPage.finish();
+
+  await expect(completePage.orderNumber).toHaveText(data.orderNumber);
+
+  const inventoryPage = await completePage.backToInventory();
+
+  await expect(inventoryPage.stockLabel(data.product)).toHaveText(data.label);
+  await expect(inventoryPage.soldOutButton(data.product)).toHaveText(data.label);
+  await expect(inventoryPage.soldOutButton(data.product)).toBeDisabled();
+});
+
+test('the product page of a sold out pattern cannot add it', async ({ loggedInInventoryPage, data }) => {
+  const productPage = await loggedInInventoryPage.openProduct(data.product);
+
+  await expect(productPage.stockLabel(data.product)).toHaveText(data.label);
+  await expect(productPage.soldOutButton(data.product)).toHaveText(data.label);
+  await expect(productPage.soldOutButton(data.product)).toBeDisabled();
+});

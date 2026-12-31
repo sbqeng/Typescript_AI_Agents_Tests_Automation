@@ -26,6 +26,20 @@ test.each('a wrong order is refused', async ({ annaApi, data }) => {
   expect(await response.json()).toEqual({ error: data.error });
 });
 
+test.each('an order beyond the stock is refused', async ({ annaApi, data }) => {
+  const response = await annaApi.createOrder(data.items);
+
+  expect(response.status()).toBe(409);
+  expect(await response.json()).toEqual({ error: data.error });
+});
+
+test('the last sheets in stock can be ordered', async ({ annaApi, data }) => {
+  const response = await annaApi.createOrder(data.items);
+
+  expect(response.status()).toBe(201);
+  expect(await response.json()).toMatchObject({ total: data.total });
+});
+
 test('delivery details are kept', async ({ annaApi, data }) => {
   const order = await (await annaApi.createOrder(data.items, { shipTo: data.shipTo })).json();
 

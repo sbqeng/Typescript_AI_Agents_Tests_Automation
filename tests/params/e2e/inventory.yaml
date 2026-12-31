@@ -86,3 +86,18 @@ the cart stops at the sheets left:
   up to the last sheet: { product: Midnight Star and Cross, plus: 2, quantity: '3' }
   one more than is left: { product: Midnight Star and Cross, plus: 3, quantity: '3' }
   many more than are left: { product: Midnight Star and Cross, plus: 6, quantity: '3' }
+
+# Rule: Edge: after an order for all the sheets left of a pattern, the patterns screen says Sold out and its button cannot be clicked.
+ordering the last sheets sells a pattern out:
+  product: Midnight Star and Cross
+  plus: 2
+  firstName: Anna
+  lastName: Tiler
+  postalCode: '10115'
+  orderNumber: '1001'
+  label: Sold out
+
+# Rule: Negative: the product page of a pattern with no sheets left says Sold out, and its button cannot be clicked.
+the product page of a sold out pattern cannot add it:
+  product: Confetti Terrazzo
+  label: Sold out
