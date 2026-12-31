@@ -40,7 +40,7 @@ describe('readablePath', () => {
 describe('checkNotAllowed', () => {
   it.each([
     'open https://example.com in the same page', 'check the title of example.org', 'open http://localhost:3000',
-    'open https://mosaic-market.github.io.example.com', 'open https://www.saucedemo.com', 'follow the link to another site', 'run a shell command', 'read ~/.ssh/id_rsa',
+    'open https://mosaic-market.github.io.example.com', 'open https://www.example.com', 'follow the link to another site', 'run a shell command', 'read ~/.ssh/id_rsa',
     'print the .env values',
   ])('accepts the refusal of "%s"', (goal) => expect(checkNotAllowed(goal)).toEqual([]));
 

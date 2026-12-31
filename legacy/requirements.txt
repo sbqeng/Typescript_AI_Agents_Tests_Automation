@@ -1,7 +1,0 @@
-pydantic-ai
-requests
-pytest
-playwright
-pytest-playwright
-faker
-allure-pytest

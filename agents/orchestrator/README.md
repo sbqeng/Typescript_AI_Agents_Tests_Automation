@@ -553,7 +553,7 @@ quadrantChart
 | Id | Gap | Why it matters | Suggested fix |
 |:---|:---|:---|:---|
 | **G14** | Retries, and the verifier **refusing** a false claim, have never happened in a real run | Nine real cases ran on 2026-12-27 and all ended as expected, in one round each. The rest is tested only with scripted answers | Real runs with a harder failure, and one with a misleading cause |
-| **G13** | `npm run debug -- --local` has never run | The local 2B model already failed at planning | D5 in [next-steps.md](../../docs/next-steps.md): make it work, or document that it doesn't |
+| **G13** | `npm run debug -- --local` has never run | The local 2B model already failed at planning | Run it once: make it work, or document that it doesn't |
 
 ### Suggested order
 

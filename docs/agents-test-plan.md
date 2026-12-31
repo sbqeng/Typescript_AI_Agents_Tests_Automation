@@ -1,13 +1,27 @@
 # Plan: a full test suite for the agents
 
-> [!NOTE]
-> History: written for SauceDemo, before the move to [Mosaic Market](../shop/README.md).
-
-Plan written 2026-12-25. Phase 9 was done early, on 2026-12-27, with the phase 8 attacks it needed.
-
 **Goal:** prove, without using Claude, that every agent is called the right way, that the
 orchestrator decides correctly, and that nothing an agent writes can harm your machine. Then keep
 it that way as the agents grow.
+
+```mermaid
+flowchart LR
+    subgraph DONE ["✅ Done"]
+        A["8 · Attacks on<br/>generated code"] --> B["9 · Closed two holes:<br/>G22, G23"] --> C["12 · 🔒 Sandbox<br/>in Docker"]
+    end
+    subgraph NEXT ["○ To do"]
+        D["1 to 5 · Tests for<br/>agents, decisions, tools"] --> E["6, 7 · Command line,<br/>real Playwright"] --> F["8 · The other<br/>attacks"] --> G["10, 11, 13 · Coverage,<br/>mutation testing, docs"]
+    end
+    C --> D
+
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    classDef test fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    class A,B,C good
+    class D,E,F,G test
+```
+
+The numbers are the [phases](#4-the-phases). Plan written 2026-12-25. Phases 9 and 12 were done early, on
+2026-12-27 and 2026-12-28, with the phase 8 attacks they needed.
 
 **On this page**
 
@@ -32,6 +46,20 @@ it that way as the agents grow.
 ---
 
 ## 2. What we protect against
+
+```mermaid
+flowchart LR
+    X["⚠️ Text from outside<br/>reaches an agent"] --> Y["🤖 It writes<br/>harmful code"] --> C1{"🛡️ Checks"}
+    C1 -->|"known trick"| R(["Refused"])
+    C1 -->|"new trick"| S{"🔒 Sandbox"} --> R2(["Can't see your files,<br/>reaches only the shop"])
+
+    classDef bad fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+    classDef code fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    class X,Y bad
+    class C1,S code
+    class R,R2 good
+```
 
 | Danger | Example | Protected by |
 |:---|:---|:---|
@@ -59,7 +87,7 @@ are a filter, so the sandbox in phase 12 is still needed against tricks nobody t
 **How they could be triggered:** text from outside reaches the agents' prompts, such as error
 messages, values the site shows, or files the agents read. Text written to look like instructions
 could lead the debugger to write such code. The checks would pass it, and Playwright would run it.
-This is unlikely with SauceDemo, a trusted demo site, but becomes real if the agents are pointed
+This is unlikely with Mosaic Market, our own shop, but becomes real if the agents are pointed
 at another site.
 
 ---
@@ -109,7 +137,7 @@ sandbox/                          the closed room for generated tests
 | `npm run test:framework` | Every Vitest test, with coverage | After any change to `agents/`, `tools/` or `skills/` | Seconds |
 | `npm run test:framework:playwright` | The real-Playwright framework tests, one at a time | Before a commit that touches the flows or the runner | About a minute |
 | `npm run test:mutation` | Mutation testing on the safety files | Weekly, and before a large change to the safety files | Minutes |
-| `npm test` | The SauceDemo suite only, as today | As today | As today |
+| `npm test` | The Mosaic Market suite only, as today | As today | As today |
 
 ### What each test looks like
 
@@ -153,11 +181,11 @@ flowchart LR
     P11 --> P12["12 Sandbox"]
     P12 --> P13["13 Docs"]
 
-    classDef change fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-    class P9,P12 change
+    classDef good fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    class P9,P12 good
 ```
 
-🟥 Red phases change how the agents behave.
+🟩 Done. These two are also the only phases that change how the agents behave.
 
 Effort: **S** is under an hour, **M** a few hours, **L** a day or more.
 
@@ -241,7 +269,7 @@ from the code.
 
 1. Add a `framework` project to `playwright.config.ts`, with `testDir: 'framework_tests/playwright'`
    and `testMatch: '*.spec.ts'`.
-2. Give the SauceDemo suite its own project, `suite`, and point `npm test` at it, so it never runs
+2. Give the Mosaic Market suite its own project, `suite`, and point `npm test` at it, so it never runs
    framework tests.
 3. Move the 3 tests that start real Playwright into `framework_tests/playwright/`.
 4. Add `npm run test:framework:playwright`: `playwright test --project framework --workers 1`.
@@ -251,9 +279,9 @@ from the code.
 **Done when:** `npm test` runs exactly the same tests as before, and the moved tests pass on their
 own command.
 
-### Phase 8: attack tests (M)
+### Phase 8: attack tests (M) ◐ partly done 2026-12-27
 
-**Partly done, 2026-12-27:** the attacks on generated code, in `generated_code.test.ts`. The file
+**Done:** the attacks on generated code, in `generated_code.test.ts`. The file
 access and prompt-injection attacks are still to do.
 
 Write tests that try to get harmful code past the safeguards. At first, the ones for G22 and G23
@@ -283,7 +311,7 @@ they're removed from the gaps.
    (`expect(page.page).toHaveURL(…)`). Reject `.page.goto`, `.page.request` and
    `.page.context`.
 3. Turn the `it.fails` tests from phase 8 into normal tests.
-4. Run `checks.test.ts` on the whole SauceDemo suite: no existing test may be rejected by the new
+4. Run `checks.test.ts` on the whole suite: no existing test may be rejected by the new
    rules.
 5. Add the rules to `skills/test-design-standard/SKILL.md`, so agents know them before the check
    tells them.
@@ -324,11 +352,12 @@ target is met.
 ### Phase 12: the sandbox (L, changes behaviour once switched on) ✅ 2026-12-28
 
 Done early, before phases 1 to 11. [sandbox/README.md](../sandbox/README.md) describes what was built.
-It differs from the plan below in four ways:
+It differs from the plan below in five ways:
 
 - The runner has **no network at all**, only a socket to the proxy. The planned internal network
   doesn't work on a laptop where a VPN's firewall blocks Docker's networks.
 - **No folder is writable**, not even for the report. It comes back as text.
+- The shop runs in its own container next to the runner, so no outside site is allowed.
 - It uses the image's Chromium, not Google Chrome.
 - The attacks are in `framework_tests/sandbox.docker.ts`, run by `npm run test:sandbox`.
 
@@ -346,7 +375,7 @@ flowchart LR
         R["Playwright runner<br/>non-root · read-only files<br/>CPU, memory and time limits"]
     end
     subgraph EDGE ["Proxy container"]
-        P["Allows only:<br/>saucedemo.com<br/>events.backtrace.io"]
+        P["Allows only the sites<br/>in allowed_sites.txt"]
     end
     O -->|"docker compose run"| R
     R -->|all traffic| P
@@ -373,7 +402,7 @@ flowchart LR
 8. **Prove it:** `framework_tests/playwright/sandbox.spec.ts` runs attack files inside the
    sandbox. They must fail to read `~/.ssh`, reach `example.com`, or write to the project.
 
-**Done when:** the attack runs are stopped by the sandbox, and the SauceDemo suite passes inside it.
+**Done when:** the attack runs are stopped by the sandbox, and the suite gives the same results inside it as outside.
 
 ### Phase 13: documentation (S)
 
@@ -416,7 +445,7 @@ The rules for all of them:
 | Real-Playwright tests are flaky when run in parallel | Medium | One worker (phase 7) |
 | The new rules in phase 9 reject existing tests | Low | Phase 9, step 4 runs them on the whole suite first |
 | The laptop can't run Chrome in Docker | Unknown | Phase 12, step 1 checks first; we decide before building |
-| SauceDemo contacts a site we didn't allow | Medium | Phase 12, step 5 records the real list first |
+| The shop needs a site we didn't allow | Low: it runs next to the tests | Add the site to `sandbox/allowed_sites.txt` |
 | The sandbox slows every run | Certain | A few seconds per run; `SANDBOX=off` stays available for quick local work |
 | The plan grows while we work | Medium | New ideas go to the gaps list, not into the current phase |
 

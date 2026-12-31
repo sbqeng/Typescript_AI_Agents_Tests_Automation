@@ -443,8 +443,7 @@ flowchart LR
 ├── runs/               a folder for every agent run (not in git)
 │
 ├── .github/workflows/  Claude's pull request review
-├── docs/               how the project moved from Python
-└── legacy/             the original Python version, not maintained
+└── docs/               the plan for testing the agents themselves
 ```
 
 ---
@@ -455,4 +454,4 @@ flowchart LR
 |:---|:---|
 | [agents/README.md](agents/README.md) | How the agents work and how to change them |
 | [CLAUDE.md](CLAUDE.md) | Project rules, also read by Claude Code |
-| [docs/typescript-port/README.md](docs/typescript-port/README.md) | The move from Python to TypeScript |
+| [docs/agents-test-plan.md](docs/agents-test-plan.md) | How the agents themselves are tested, and what is left to do |
