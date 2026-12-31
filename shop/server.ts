@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { localUrl } from './address';
 
 /**
  * Mosaic Market, run next to the tests: a fixed version, downloaded once into .shop/ (shop/README.md).
@@ -97,7 +98,7 @@ export async function startShop({ port = 0, folder = shopFolder() } = {}): Promi
     throw error;
   });
   return {
-    url: `http://127.0.0.1:${started}`,
+    url: localUrl(started),
     stop: () => {
       child.kill();
       return ended;
@@ -108,7 +109,7 @@ export async function startShop({ port = 0, folder = shopFolder() } = {}): Promi
 /** The shop of one test worker: started here, or one of those that the sandbox runs. */
 export async function shopForWorker(parallelIndex: number, env: NodeJS.ProcessEnv = process.env): Promise<Shop> {
   if (!env.SANDBOX_SHOP_PORT) return startShop();
-  return { url: `http://127.0.0.1:${Number(env.SANDBOX_SHOP_PORT) + parallelIndex}`, stop: async () => {} };
+  return { url: localUrl(Number(env.SANDBOX_SHOP_PORT) + parallelIndex), stop: async () => {} };
 }
 
 /** The shop's warnings and errors since it was last emptied (shop/serve.py). Never fails a test. */

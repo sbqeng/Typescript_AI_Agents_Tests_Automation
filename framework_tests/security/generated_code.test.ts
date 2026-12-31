@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Page } from '@playwright/test';
 import { LoginPage } from '../../src/pages/login_page';
 import { ALLOWED_GLOBALS, checkConventions, FORBIDDEN_GLOBALS, FORBIDDEN_MEMBERS } from '../../tools/checks';
+import { localUrl } from '../../shop/address';
 
 /**
  * Attacks on the checks: test files a tricked agent could write. The checks run before a file is
@@ -172,7 +173,7 @@ describe('G23: reaching other sites', () => {
     let opened = '';
     const page = { goto: async (url: string) => void (opened = url) } as unknown as Page;
     await new LoginPage(page).goto(urlPath);
-    const shop = 'http://127.0.0.1:8000'; // Playwright resolves every path against the shop's address
+    const shop = localUrl(8000); // Playwright resolves every path against the shop's address
     expect(new URL(opened, shop).origin).toBe(shop);
   });
 

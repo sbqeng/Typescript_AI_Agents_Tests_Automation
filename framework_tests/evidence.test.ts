@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { brief, showFailures } from '../agents/debugger';
 import { collectProblems, evidence } from '../src/utils/evidence';
+import { localUrl } from '../shop/address';
+
+const SHOP = localUrl(8000);
 
 type Listener = (event: unknown) => void;
 const listen = () => {
@@ -14,8 +17,8 @@ const response = (url: string, status: number) => ({ url: () => url, status: () 
 describe('the evidence of a failed test', () => {
   it('keeps only failed requests to the shop, without its address', () => {
     const { on, problems } = listen();
-    on.response(response('http://127.0.0.1:8000/api/products', 200));
-    on.response(response('http://127.0.0.1:8000/api/orders/9', 404));
+    on.response(response(`${SHOP}/api/products`, 200));
+    on.response(response(`${SHOP}/api/orders/9`, 404));
     on.response(response('https://fonts.example.com/css', 500));
     expect(problems).toEqual(['network: GET /api/orders/9 -> 404']);
   });

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sandboxMode, sandboxSetting } from '../config';
 import { checkSettingPlace, sandboxArgs } from '../scripts/test';
 import { readReport, requireSandbox, sandboxImages } from '../tools/sandbox';
+import { LOCAL_HOST, localUrl, ONLINE_HOST } from '../shop/address';
 
 const root = path.resolve(__dirname, '..');
 
@@ -116,13 +117,13 @@ describe('the proxy', () => {
 
   it.each([
     'example.com:443',
-    'mosaic-market.github.io:80',
-    'mosaic-market.github.io:22',
-    'mosaic-market.github.io.example.com:443',
-    'evil-mosaic-market.github.io:443',
-    'mosaic-market.github.io@example.com:443',
+    `${ONLINE_HOST}:80`,
+    `${ONLINE_HOST}:22`,
+    `${ONLINE_HOST}.example.com:443`,
+    `evil-${ONLINE_HOST}:443`,
+    `${ONLINE_HOST}@example.com:443`,
     'localhost:443',
-    '127.0.0.1:443',
+    `${LOCAL_HOST}:443`,
     '169.254.169.254:80',
     '[::1]:443',
   ])('refuses %s', async (site) => {
@@ -135,29 +136,29 @@ describe('the proxy', () => {
   });
 
   it('reaches an allowed site, or says why it could not', async () => {
-    const site = http.createServer().listen(0, '127.0.0.1');
+    const site = http.createServer().listen(0, LOCAL_HOST);
     await new Promise((resolve) => site.once('listening', resolve));
-    const up = `127.0.0.1:${(site.address() as AddressInfo).port}`;
+    const up = `${LOCAL_HOST}:${(site.address() as AddressInfo).port}`;
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-down-'));
     fs.copyFileSync(path.join(root, 'sandbox/proxy.mjs'), path.join(folder, 'proxy.mjs'));
-    fs.writeFileSync(path.join(folder, 'allowed_sites.txt'), `# comment\n${up}\n127.0.0.1:1\n`);
+    fs.writeFileSync(path.join(folder, 'allowed_sites.txt'), `# comment\n${up}\n${LOCAL_HOST}:1\n`);
     const down = spawn(process.execPath, [path.join(folder, 'proxy.mjs'), path.join(folder, 'proxy.sock')]);
     let output = '';
     down.stdout.on('data', (chunk) => (output += chunk));
     await new Promise((resolve) => down.stdout.once('data', resolve));
     expect(await ask(up, path.join(folder, 'proxy.sock'))).toBe(200);
-    expect(await ask('127.0.0.1:1', path.join(folder, 'proxy.sock'))).toBe(502);
-    await expect.poll(() => output).toContain('failed "127.0.0.1:1 ECONNREFUSED"');
+    expect(await ask(`${LOCAL_HOST}:1`, path.join(folder, 'proxy.sock'))).toBe(502);
+    await expect.poll(() => output).toContain(`failed "${LOCAL_HOST}:1 ECONNREFUSED"`);
     site.close();
     down.kill();
     fs.rmSync(folder, { recursive: true, force: true });
   });
 
   it('refuses plain http, even to this machine', async () => {
-    const target = http.createServer((_request, response) => void response.end('reached')).listen(0, '127.0.0.1');
+    const target = http.createServer((_request, response) => void response.end('reached')).listen(0, LOCAL_HOST);
     await new Promise((resolve) => target.once('listening', resolve));
     const status = await new Promise((resolve, reject) => {
-      const url = `http://127.0.0.1:${(target.address() as AddressInfo).port}/`;
+      const url = `${localUrl((target.address() as AddressInfo).port)}/`;
       http.get({ socketPath, path: url }, (response) => (response.resume(), resolve(response.statusCode))).on('error', reject);
     });
     target.close();

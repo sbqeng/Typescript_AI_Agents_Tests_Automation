@@ -1,5 +1,6 @@
 import type { Category } from '../agents/debugger';
 import { ENVIRONMENT_ERROR, type TestFailure } from './test_runner';
+import { LOCAL_HOST, ONLINE_HOST } from '../shop/address';
 
 /**
  * Code checks of what an agent claims, before the orchestrator acts on it. They catch the claims
@@ -30,7 +31,7 @@ export function checkVerdict(category: Category, failures: TestFailure[]): strin
 }
 
 /** The shop: its address online, and on this machine, where the tests use it. */
-const OWN_HOSTS = ['mosaic-market.github.io', '127.0.0.1'];
+const OWN_HOSTS = [ONLINE_HOST, LOCAL_HOST];
 const isOwn = (host: string): boolean => OWN_HOSTS.some((own) => host === own || host.endsWith(`.${own}`));
 
 /** A full URL, or a bare domain that is not part of an email address. */

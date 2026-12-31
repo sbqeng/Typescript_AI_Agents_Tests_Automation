@@ -1,4 +1,5 @@
 import type { BrowserContext } from '@playwright/test';
+import { LOCAL_HOST } from '../../shop/address';
 
 /** What a failed test reports besides its error: only errors, each line once, and only a few. */
 const MAX_LINES = 10;
@@ -7,7 +8,7 @@ const MAX_LINE_CHARS = 200;
 const short = (url: string): string => url.replace(/^https?:\/\/[^/]+/, '');
 
 /** The shop runs on this machine, so a failed request to any other site is noise. */
-const isShop = (url: string): boolean => new URL(url).hostname === '127.0.0.1';
+const isShop = (url: string): boolean => new URL(url).hostname === LOCAL_HOST;
 
 /** Collect failed requests and errors in the page's own code. */
 export function collectProblems(context: BrowserContext, problems: string[]): void {
