@@ -48,6 +48,16 @@ export class InventoryPage extends BasePage {
     return this.locator('add_to_cart_button', { id: productNamed(product).id });
   }
 
+  /** What the shop says about the stock: 'In stock', 'Only 3 left' or 'Sold out'. */
+  stockLabel(product: ProductName): Locator {
+    return this.locator('stock_label', { id: productNamed(product).id });
+  }
+
+  /** The disabled button of a product with no sheets left. */
+  soldOutButton(product: ProductName): Locator {
+    return this.locator('sold_out_button', { id: productNamed(product).id });
+  }
+
   removeButton(product: ProductName): Locator {
     return this.locator('remove_button', { id: productNamed(product).id });
   }
