@@ -70,3 +70,19 @@ the product page adds to the cart:
 # Rule: Three patterns are recommended under 'Picked for you'.
 recommendations are shown:
   count: 3
+
+# Rule: Negative: a pattern with no sheets left says Sold out, and its button cannot be clicked.
+a sold out pattern cannot be added:
+  product: Confetti Terrazzo
+  label: Sold out
+
+# Rule: Edge: a pattern with few sheets left says how many.
+a low stock pattern says how many are left:
+  product: Midnight Star and Cross
+  label: Only 3 left
+
+# Rule: Edge: plus in the cart goes up to the sheets left in stock and no further, and the badge follows.
+the cart stops at the sheets left:
+  up to the last sheet: { product: Midnight Star and Cross, plus: 2, quantity: '3' }
+  one more than is left: { product: Midnight Star and Cross, plus: 3, quantity: '3' }
+  many more than are left: { product: Midnight Star and Cross, plus: 6, quantity: '3' }

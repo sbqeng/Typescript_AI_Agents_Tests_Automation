@@ -63,3 +63,22 @@ test('the product page adds to the cart', async ({ loggedInInventoryPage, data }
 test('recommendations are shown', async ({ loggedInInventoryPage, data }) => {
   await expect(loggedInInventoryPage.recommendations).toHaveCount(data.count);
 });
+
+test('a sold out pattern cannot be added', async ({ loggedInInventoryPage, data }) => {
+  await expect(loggedInInventoryPage.stockLabel(data.product)).toHaveText(data.label);
+  await expect(loggedInInventoryPage.soldOutButton(data.product)).toHaveText(data.label);
+  await expect(loggedInInventoryPage.soldOutButton(data.product)).toBeDisabled();
+});
+
+test('a low stock pattern says how many are left', async ({ loggedInInventoryPage, data }) => {
+  await expect(loggedInInventoryPage.stockLabel(data.product)).toHaveText(data.label);
+});
+
+test.each('the cart stops at the sheets left', async ({ loggedInInventoryPage, data }) => {
+  await loggedInInventoryPage.addToCart(data.product);
+  const cartPage = await loggedInInventoryPage.header.goToCart();
+  await cartPage.increase(data.product, data.plus);
+
+  await expect(cartPage.quantity(data.product)).toHaveText(data.quantity);
+  await expect(cartPage.header.cartBadge).toHaveText(data.quantity);
+});
