@@ -87,3 +87,6 @@ flowchart LR
 `commit` is a full commit id of the shop. The shop's Python packages are listed there too, each with its
 SHA-256, and a file that differs is refused. Every version gets its own folder in `.shop/`, which is not
 in git and can be deleted at any time.
+
+Nothing is installed: Python imports the packages from their files. So a compiled part cannot load, and
+a package like `markupsafe`, whose file is built for Linux, runs on its own Python code instead.

@@ -17,7 +17,7 @@ const MAX_LOG_CHARS = 20_000;
 interface Version {
   repository: string;
   commit: string;
-  /** Pure Python packages. Python imports them from the downloaded file, so nothing is installed. */
+  /** Python imports these from the downloaded files, so nothing is installed. Only their Python code is used: compiled parts cannot load this way. */
   packages: { url: string; sha256: string }[];
 }
 
