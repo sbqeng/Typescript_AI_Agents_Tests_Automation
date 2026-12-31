@@ -84,7 +84,7 @@ export const titlesOf = ({ name, cases }: { name: string; cases?: string[] }): s
 
 // Generated code runs on your machine, and text from a web page can end up in the prompt that wrote
 // it. These lists are what a test never needs. They are exported so that framework_tests/ tests
-// every entry. They are a filter, not a sandbox: see docs/agents-test-plan.md, phase 12.
+// every entry. They are a filter, not a sandbox: that is in sandbox/README.md.
 
 /** Not allowed as any identifier. */
 export const FORBIDDEN_GLOBALS = new Set([

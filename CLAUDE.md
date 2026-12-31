@@ -10,7 +10,7 @@ TypeScript + Playwright Test. Two parts:
   and how it checks claims), that write, run and debug tests for the suite. See `agents/README.md`,
   and `agents/orchestrator/README.md` for daily use, call costs and the known gaps (G1–G16).
 
-`legacy/` is the original Python version of both. Don't extend it.
+The only shop is Mosaic Market. `framework_tests/repository.test.ts` fails if the name of the old one comes back.
 
 ## Commands
 

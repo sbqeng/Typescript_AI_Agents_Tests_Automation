@@ -7,10 +7,9 @@ runs/
 .shop/
 .env
 
-# legacy Python
+# leftovers of the old Python version, until they are deleted
 venv/
 __pycache__/
-.pytest_cache/
 
 # local
 .claude/settings.local.json
