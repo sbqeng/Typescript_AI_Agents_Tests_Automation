@@ -39,15 +39,16 @@ describe('SANDBOX in .env', () => {
   });
 
   it.each([
-    ['not set', root, {}],
-    ['empty', root, { SANDBOX: '' }],
-    ['misspelled', root, { SANDBOX: 'Off' }],
-    ['docker in .env', folder, {}],
-  ])('stops Playwright started directly, when SANDBOX is %s', (_how, project, extra) => {
-    if (project === folder) {
-      fs.copyFileSync(path.join(root, 'playwright.config.ts'), path.join(folder, 'playwright.config.ts'));
-      fs.symlinkSync(path.join(root, 'node_modules'), path.join(folder, 'node_modules'));
-    }
+    ['not set', undefined, {}],
+    ['empty', undefined, { SANDBOX: '' }],
+    ['misspelled', undefined, { SANDBOX: 'Off' }],
+    ['docker in .env', 'SANDBOX=docker', {}],
+  ])('stops Playwright started directly, when SANDBOX is %s', (_how, dotenv, extra) => {
+    // Its own folder, so that your .env doesn't decide the result.
+    const project = fs.mkdtempSync(path.join(folder, 'project-'));
+    fs.copyFileSync(path.join(root, 'playwright.config.ts'), path.join(project, 'playwright.config.ts'));
+    fs.symlinkSync(path.join(root, 'node_modules'), path.join(project, 'node_modules'));
+    if (dotenv) fs.writeFileSync(path.join(project, '.env'), dotenv);
     const { SANDBOX: _setting, ...env } = process.env;
     const cli = path.join(root, 'node_modules/@playwright/test/cli.js');
     const run = spawnSync(process.execPath, [cli, 'test', '--list'], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8' });
