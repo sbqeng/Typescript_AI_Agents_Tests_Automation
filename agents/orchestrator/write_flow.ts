@@ -170,6 +170,7 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     // A test the plan doesn't touch that passes on a rerun fails only sometimes: no model call for it.
     const dropFlaky = async (failures: TestFailure[]): Promise<TestFailure[]> => {
       const suspects = new Set(failures.map((f) => f.title).filter((title) => untouched.has(title)));
+      const passedNow = new Set<string>();
       for (let rerun = 1; rerun <= LIMITS.flakyReruns && suspects.size > 0; rerun += 1) {
         log.step('playwright', `running ${file} again, without a model: ${[...suspects].join(', ')}`);
         const again = await runTests(root, file, log.path(`report-${runNumber}-rerun-${rerun}.json`));
@@ -178,11 +179,14 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
         for (const title of suspects) {
           if (failed.has(title)) continue;
           suspects.delete(title);
-          flaky.add(title);
+          passedNow.add(title);
           log.step('playwright', `"${title}" passed this time: it fails only sometimes`);
         }
       }
-      return failures.filter((f) => !flaky.has(f.title));
+      // Only this run's reruns excuse a failure: a later fix can break a test that failed only sometimes before.
+      for (const title of suspects) flaky.delete(title);
+      for (const title of passedNow) flaky.add(title);
+      return failures.filter((f) => !passedNow.has(f.title));
     };
 
     const run = async (candidate: TestFiles) => {

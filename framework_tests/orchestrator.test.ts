@@ -323,6 +323,17 @@ describe('orchestrate', () => {
       expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 1 });
     });
 
+    it('debugs an old test that failed only sometimes, and then on every rerun', async () => {
+      const red = { passed: 1, failures: [old('old: a')] };
+      const planned = { passed: 1, failures: [old('rounds tax: ten')] };
+      const both = { passed: 0, failures: [old('old: a'), old('rounds tax: ten')] };
+      const fix = triage('TEST_DEFECT', yaml(`${params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n')}  b: { x: 1 }\n`));
+      // Run 1: old passes on the first rerun, the planned case stays red. Run 2: old fails on every rerun.
+      const results = [GREEN, both, planned, ...Array<TestRun>(1 + LIMITS.flakyReruns).fill(red), GREEN];
+      const { outcome } = extend(results, [fix, fix]);
+      expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 2, message: expect.not.stringContaining('only sometimes') });
+    });
+
     it('stops at once when the shop does not start', async () => {
       const down = { passed: 0, failures: [{ title: 'x', error: 'Error: the shop did not start in 20 s' }] };
       expect(await extend([down]).outcome).toMatchObject({ status: 'environment', message: expect.stringContaining('the shop did not start') });
