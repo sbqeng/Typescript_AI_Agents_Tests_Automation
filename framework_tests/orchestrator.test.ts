@@ -297,12 +297,30 @@ describe('orchestrate', () => {
     const unreadable = { title: 'loading the test file', error: 'x' };
     it.each([
       ['a planned case that failed before', [old('rounds tax: ten')], [old('rounds tax: ten')]],
-      ['a test that passed before', [], [old('old: a')]],
+      ['a test that passed before, and fails on every rerun', [], [old('old: a')]],
       ['a file that does not load', [unreadable], [unreadable]],
-    ])('still debugs %s', async (_name, before, after) => {
-      const { outcome, models } = extend([{ passed: 1, failures: before }, { passed: 0, failures: after }, GREEN], [triage('TEST_DEFECT', yaml(`${params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n')}  b: { x: 1 }\n`))]);
+    ])('still debugs %s', async (name, before, after) => {
+      const red = { passed: 0, failures: after };
+      const reruns = name.includes('rerun') ? Array<TestRun>(LIMITS.flakyReruns).fill(red) : [];
+      const { outcome, models } = extend([{ passed: 1, failures: before }, red, ...reruns, GREEN], [triage('TEST_DEFECT', yaml(`${params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n')}  b: { x: 1 }\n`))]);
       expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 1 });
       expect(models.debugger.doGenerateCalls).toHaveLength(1);
+    });
+
+    it('keeps the new test, without a model, when an old test passes on a rerun', async () => {
+      const red = { passed: 1, failures: [old('old: a')] };
+      const { outcome, models } = extend([GREEN, red, red, GREEN]);
+      expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 0, message: expect.stringContaining('fail only sometimes, so look at them: old: a') });
+      expect(models.debugger.doGenerateCalls).toHaveLength(0);
+      expect(saved().params).toContain('  b: { x: 1 }');
+    });
+
+    it('calls the debugger when an old test fails on every rerun', async () => {
+      const red = { passed: 1, failures: [old('old: a')] };
+      const fix = triage('TEST_DEFECT', yaml(`${params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n')}  b: { x: 1 }\n`));
+      const results = [GREEN, ...Array<TestRun>(1 + LIMITS.flakyReruns).fill(red), GREEN];
+      const { outcome } = extend(results, [fix]);
+      expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 1 });
     });
 
     it('stops at once when the shop does not start', async () => {

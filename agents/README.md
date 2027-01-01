@@ -405,7 +405,9 @@ the test.
 | 🌐 `environment` | Network or browser problem. The error is shown | Check the address in it first, then the network |
 
 **Only a passing test stays in `tests/`.** When the file existed already, its old tests run first. Those that
-fail already are named in the result and left as they are, without a Claude call. Otherwise both files are put back as they were, also after a
+fail already are named in the result and left as they are, without a Claude call. An old test that fails only after the change, and that the plan doesn't touch, runs again
+up to 3 times without a Claude call. If it passes once, it fails only sometimes: the result names it and the new
+tests are kept. Otherwise both files are put back as they were, also after a
 crash or Ctrl+C.
 
 Every run keeps its work in `runs/<time>-<goal>/`. A debug run also has `fix-plan-1.json` (the

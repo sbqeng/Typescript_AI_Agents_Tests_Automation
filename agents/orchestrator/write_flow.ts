@@ -154,6 +154,11 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   const planContext = `The plan:\n${JSON.stringify(plan, null, 2)}`;
   let keep = false;
   let stillFailing: string[] = [];
+  const flaky = new Set<string>();
+  // The tests the file had before and the plan doesn't touch.
+  const untouched = new Set(
+    (existing ? outlineTests(existing).flatMap(titlesOf) : []).filter((title) => !isPlanned(checkedPlan, title)),
+  );
   const restore = (): void => {
     if (keep) return;
     if (existing) writeTestFiles(root, file, existing);
@@ -162,6 +167,24 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   process.once('exit', restore);
   try {
     let runNumber = 0;
+    // A test the plan doesn't touch that passes on a rerun fails only sometimes: no model call for it.
+    const dropFlaky = async (failures: TestFailure[]): Promise<TestFailure[]> => {
+      const suspects = new Set(failures.map((f) => f.title).filter((title) => untouched.has(title)));
+      for (let rerun = 1; rerun <= LIMITS.flakyReruns && suspects.size > 0; rerun += 1) {
+        log.step('playwright', `running ${file} again, without a model: ${[...suspects].join(', ')}`);
+        const again = await runTests(root, file, log.path(`report-${runNumber}-rerun-${rerun}.json`));
+        if (isEnvironmentFailure(again)) break;
+        const failed = new Set(again.failures.map((f) => f.title));
+        for (const title of suspects) {
+          if (failed.has(title)) continue;
+          suspects.delete(title);
+          flaky.add(title);
+          log.step('playwright', `"${title}" passed this time: it fails only sometimes`);
+        }
+      }
+      return failures.filter((f) => !flaky.has(f.title));
+    };
+
     const run = async (candidate: TestFiles) => {
       runNumber += 1;
       writeTestFiles(root, file, candidate);
@@ -169,7 +192,8 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       log.step('playwright', `running ${file}`);
       const result = await runTests(root, file, log.path(`report-${runNumber}.json`));
       stillFailing = result.failures.filter((f) => failedBefore.has(f.title)).map((f) => f.title);
-      const failures = result.failures.filter((f) => !failedBefore.has(f.title));
+      let failures = result.failures.filter((f) => !failedBefore.has(f.title));
+      if (!isEnvironmentFailure(result)) failures = await dropFlaky(failures);
       const known = stillFailing.length > 0 ? `, ${stillFailing.length} failed before too` : '';
       log.step('playwright', `${result.passed} passed, ${failures.length} failed${known}`);
       return { passed: result.passed, failures };
@@ -230,8 +254,9 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
 
     keep = true;
     const note = stillFailing.length > 0 ? `. These tests failed before this run and still do: ${stillFailing.join(', ')}` : '';
-    const what = stillFailing.length > 0 ? `the planned tests in ${file} pass and are` : `${file} passes and is`;
-    return finish('passed', `${what} ready for your review${note}`, {
+    const sometimes = flaky.size > 0 ? `. These tests fail only sometimes, so look at them: ${[...flaky].join(', ')}` : '';
+    const what = stillFailing.length > 0 || flaky.size > 0 ? `the planned tests in ${file} pass and are` : `${file} passes and is`;
+    return finish('passed', `${what} ready for your review${note}${sometimes}`, {
       file,
       passed: result.passed,
       expectationChanges: expectationChanges(existing ?? firstVersion, files),
