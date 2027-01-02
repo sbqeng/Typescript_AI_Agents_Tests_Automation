@@ -54,6 +54,8 @@ const triage = (category: string, fix = ''): string => `CATEGORY: ${category}\nR
 const verdict = (confirmed: boolean, reason = 'the evidence shows it'): string => JSON.stringify({ confirmed, reason });
 
 const GREEN: TestRun = { passed: 1, failures: [] };
+/** Reruns of a planned test that still fails: one for each rerun the run makes. */
+const reruns = (): TestRun[] => Array<TestRun>(LIMITS.flakyReruns).fill({ passed: 0, failures: [{ title: 'rounds tax: ten', error: 'expected 1, received 0.8' }] });
 const RED: TestRun = { passed: 0, failures: [{ title: 'rounds tax: ten', error: 'expected 1, received 0.8' }] };
 
 /** A model that gives these answers in order, and fails the test if it is called more often. */
@@ -162,7 +164,7 @@ describe('orchestrate', () => {
     const weakened = CODE.replace('toBe(data.expected)', 'toMatchObject(data.expected)');
     const { outcome, models } = run(
       { executor: [block(1)], debugger: [triage('TEST_DEFECT', block(1, weakened)), triage('TEST_DEFECT', block(0.8))], verifier: [verdict(true)] },
-      [RED, GREEN],
+      [RED, ...reruns(), GREEN],
     );
     expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 2 });
     expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('loosened to a partial one');
@@ -182,7 +184,7 @@ describe('orchestrate', () => {
         debugger: [triage('APP_BUG'), triage('TEST_DEFECT', block(0.8))],
         verifier: [verdict(false, 'the plan expects 0.8'), verdict(true)],
       },
-      [RED, GREEN],
+      [RED, ...reruns(), GREEN],
     );
     expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 2 });
     expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('APP_BUG verdict was not accepted: the plan expects 0.8');
@@ -190,7 +192,7 @@ describe('orchestrate', () => {
 
   it('refuses a site-bug verdict on an error from the test code, without asking the verifier', async () => {
     const typo = { passed: 0, failures: [{ title: 'rounds tax: ten', error: 'TypeError: page.addToCart is not a function' }] };
-    const { outcome, models } = run({ executor: [block(0.8)], debugger: [triage('APP_BUG'), triage('TEST_DEFECT', block(0.8))] }, [typo, GREEN]);
+    const { outcome, models } = run({ executor: [block(0.8)], debugger: [triage('APP_BUG'), triage('TEST_DEFECT', block(0.8))] }, [typo, ...reruns(), GREEN]);
     expect(await outcome).toMatchObject({ status: 'passed' });
     expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('every error comes from the test code');
   });
@@ -227,7 +229,7 @@ describe('orchestrate', () => {
       },
     );
     expect(await outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('only matches the site') });
-    expect(runs).toBe(1);
+    expect(runs).toBe(1 + LIMITS.flakyReruns);
     expect(JSON.stringify(models.verifier.doGenerateCalls[0].prompt)).toContain('rounds tax: ten: expected: 1  →  0.8');
   });
 
@@ -300,8 +302,15 @@ describe('orchestrate', () => {
   });
 
   it('removes a test that finds a site bug when it passes on a rerun', async () => {
-    const { outcome } = run({ executor: [block(1)], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED, GREEN]);
+    const { outcome } = run({ executor: [block(1)], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED, ...reruns(), GREEN]);
     expect(await outcome).toMatchObject({ status: 'app_bug', message: expect.stringContaining('is not kept') });
+    nothingLeft();
+  });
+
+  it('stops without a debugger call when a planned test comes and goes', async () => {
+    const { outcome, models } = run({ executor: [block(0.8)] }, [RED, GREEN]);
+    expect(await outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('comes and goes') });
+    expect(models.debugger.doGenerateCalls).toHaveLength(0);
     nothingLeft();
   });
 
@@ -374,8 +383,8 @@ describe('orchestrate', () => {
       ['a file that does not load', [unreadable], [unreadable]],
     ])('still debugs %s', async (name, before, after) => {
       const red = { passed: 0, failures: after };
-      const reruns = name.includes('rerun') ? Array<TestRun>(LIMITS.flakyReruns).fill(red) : [];
-      const { outcome, models } = extend([{ passed: 1, failures: before }, red, ...reruns, GREEN], [triage('TEST_DEFECT', yaml(`${params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n')}  b: { x: 1 }\n`))]);
+      const again = name.includes('does not load') ? [] : Array<TestRun>(LIMITS.flakyReruns).fill(red);
+      const { outcome, models } = extend([{ passed: 1, failures: before }, red, ...again, GREEN], [triage('TEST_DEFECT', yaml(`${params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n')}  b: { x: 1 }\n`))]);
       expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 1 });
       expect(models.debugger.doGenerateCalls).toHaveLength(1);
     });
@@ -398,11 +407,11 @@ describe('orchestrate', () => {
 
     it('debugs an old test that failed only sometimes, and then on every rerun', async () => {
       const red = { passed: 1, failures: [old('old: a')] };
-      const planned = { passed: 1, failures: [old('rounds tax: ten')] };
+      const planned = { passed: 0, failures: [old('rounds tax: ten')] };
       const both = { passed: 0, failures: [old('old: a'), old('rounds tax: ten')] };
       const fix = triage('TEST_DEFECT', yaml(`${params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n')}  b: { x: 1 }\n`));
-      // Run 1: old passes on the first rerun, the planned case stays red. Run 2: old fails on every rerun.
-      const results = [GREEN, both, planned, ...Array<TestRun>(1 + LIMITS.flakyReruns).fill(red), GREEN];
+      // Run 1: the reruns of the planned case always fail, and old passes on its first rerun. Run 2: old fails on every rerun.
+      const results = [GREEN, both, ...Array<TestRun>(LIMITS.flakyReruns).fill(planned), ...Array<TestRun>(1 + LIMITS.flakyReruns).fill(red), GREEN];
       const { outcome } = extend(results, [fix, fix]);
       expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 2, message: expect.not.stringContaining('only sometimes') });
     });

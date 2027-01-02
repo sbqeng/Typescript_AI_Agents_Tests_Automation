@@ -205,8 +205,9 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   try {
     let runNumber = 0;
     // A test the plan doesn't touch that passes on a rerun fails only sometimes: no model call for it.
-    const dropFlaky = async (failures: TestFailure[]): Promise<TestFailure[]> => {
-      const suspects = new Set(failures.map((f) => f.title).filter((title) => untouched.has(title)));
+    // A planned test that passes on a rerun comes and goes: the run stops and says so, without a debugger call.
+    const dropFlaky = async (failures: TestFailure[]): Promise<{ failures: TestFailure[]; comesAndGoes: string[] }> => {
+      const suspects = new Set(failures.map((f) => f.title).filter((title) => untouched.has(title) || isPlanned(checkedPlan, title)));
       const passedNow = new Set<string>();
       for (let rerun = 1; rerun <= LIMITS.flakyReruns && suspects.size > 0; rerun += 1) {
         log.step('playwright', `running ${file} again, without a model: ${[...suspects].join(', ')}`);
@@ -222,8 +223,9 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       }
       // Only this run's reruns excuse a failure: a later fix can break a test that failed only sometimes before.
       for (const title of suspects) flaky.delete(title);
-      for (const title of passedNow) flaky.add(title);
-      return failures.filter((f) => !passedNow.has(f.title));
+      const comesAndGoes = [...passedNow].filter((title) => isPlanned(checkedPlan, title));
+      for (const title of passedNow) if (!comesAndGoes.includes(title)) flaky.add(title);
+      return { failures: failures.filter((f) => !passedNow.has(f.title) || comesAndGoes.includes(f.title)), comesAndGoes };
     };
 
     const run = async (candidate: TestFiles) => {
@@ -234,10 +236,11 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       const result = await runTests(root, file, log.path(`report-${runNumber}.json`));
       stillFailing = result.failures.filter((f) => failedBefore.has(f.title)).map((f) => f.title);
       let failures = result.failures.filter((f) => !failedBefore.has(f.title));
-      if (!isEnvironmentFailure(result)) failures = await dropFlaky(failures);
+      let comesAndGoes: string[] = [];
+      if (!isEnvironmentFailure(result)) ({ failures, comesAndGoes } = await dropFlaky(failures));
       const known = stillFailing.length > 0 ? `, ${stillFailing.length} failed before too` : '';
       log.step('playwright', `${result.passed} passed, ${failures.length} failed${known}`);
-      return { passed: result.passed, failures };
+      return { passed: result.passed, failures, comesAndGoes };
     };
 
     const firstVersion = files;
@@ -247,6 +250,9 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       const detail = { file, passed: result.passed, failures: result.failures };
       if (isEnvironmentFailure(result)) {
         return finish('environment', environmentMessage(result), detail);
+      }
+      if (result.comesAndGoes.length > 0) {
+        return finish('failed', `${result.comesAndGoes.join(', ')} passes on one rerun and fails on another: a test that comes and goes is not kept. Nothing was fixed. The files are in ${log.dir}.`, detail);
       }
       if (debugAttempts >= LIMITS.debugAttempts) {
         const last = problems.length ? `; last problem: ${problems[0]}` : '';
