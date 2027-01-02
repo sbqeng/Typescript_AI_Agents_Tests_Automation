@@ -291,7 +291,8 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
           const again = await runTests(root, file, log.path('report-app-bug-rerun.json'));
           const failingAgain = new Set(again.failures.map((f) => f.title));
           const planned = result.failures.filter((f) => isPlanned(checkedPlan, f.title));
-          const steady = planned.length > 0 && planned.every((f) => failingAgain.has(f.title));
+          // A rerun that never reached the shop proves nothing, so the test is not kept.
+          const steady = !isEnvironmentFailure(again) && planned.length > 0 && planned.every((f) => failingAgain.has(f.title));
           keep = steady;
           const fate = steady
             ? 'The test stays in tests/ and fails until the shop is fixed.'

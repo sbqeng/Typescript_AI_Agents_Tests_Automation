@@ -307,6 +307,13 @@ describe('orchestrate', () => {
     nothingLeft();
   });
 
+  it('removes a site-bug test when the rerun cannot reach the shop', async () => {
+    const network = { title: 'rounds tax: ten', error: 'net::ERR_CONNECTION_REFUSED at http://localhost:8080' };
+    const { outcome } = run({ executor: [block(1)], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED, ...reruns(), { passed: 0, failures: [network] }]);
+    expect(await outcome).toMatchObject({ status: 'app_bug', message: expect.stringContaining('is not kept') });
+    nothingLeft();
+  });
+
   it('removes a site-bug test when the rerun fails in the file itself, not in the planned test', async () => {
     const loading = { title: 'loading the test file', error: 'x' };
     const { outcome } = run({ executor: [block(1)], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED, ...reruns(), { passed: 0, failures: [loading] }]);
