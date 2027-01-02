@@ -31,6 +31,7 @@ const PLAN: TestPlan = {
   }],
   missingApi: [],
   alreadyCovered: '',
+  openQuestion: '',
   notAllowed: '',
 };
 
@@ -167,10 +168,10 @@ describe('orchestrate', () => {
     expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('loosened to a partial one');
   });
 
-  it('reports a site bug once the verifier confirms it, without changing the test', async () => {
-    const { outcome, models } = run({ executor: [block(1)], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED]);
-    expect(await outcome).toMatchObject({ status: 'app_bug', message: 'because Confirmed: received 0.8 breaks the rule', failures: RED.failures });
-    nothingLeft();
+  it('keeps a test that finds a site bug, failing, when it fails again on a rerun', async () => {
+    const { outcome, models } = run({ executor: [block(1)], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED, RED]);
+    expect(await outcome).toMatchObject({ status: 'app_bug', message: expect.stringContaining('stays in tests/'), failures: RED.failures });
+    expect(saved().params).toContain('ten: { subtotal: 10, expected: 1 }');
     expect(JSON.stringify(models.verifier.doGenerateCalls[0].prompt)).toContain('the site is wrong (APP_BUG)');
   });
 
@@ -296,6 +297,27 @@ describe('orchestrate', () => {
     const { outcome, models } = run({ planner: [plan] }, []);
     expect(await outcome).toMatchObject({ status: 'blocked', message: expect.stringContaining('SiteHeader.teleport') });
     expect(models.verifier.doGenerateCalls).toHaveLength(0);
+  });
+
+  it('removes a test that finds a site bug when it passes on a rerun', async () => {
+    const { outcome } = run({ executor: [block(1)], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED, GREEN]);
+    expect(await outcome).toMatchObject({ status: 'app_bug', message: expect.stringContaining('is not kept') });
+    nothingLeft();
+  });
+
+  it('asks the person when the goal leaves open the right result, with one planner call', async () => {
+    const asked = JSON.stringify({ ...PLAN, tests: [], openQuestion: 'Which discount applies to the sheet price?' });
+    const { outcome, models } = run({ planner: [asked], verifier: [verdict(true, 'the goal names no discount')] }, []);
+    expect(await outcome).toMatchObject({ status: 'needs_input', message: expect.stringContaining('Which discount') });
+    expect(models.planner.doGenerateCalls).toHaveLength(1);
+    expect(models.executor.doGenerateCalls).toHaveLength(0);
+    nothingLeft();
+  });
+
+  it('does not ask when the rule already gives the value', async () => {
+    const asked = JSON.stringify({ ...PLAN, tests: [], openQuestion: 'What is the tax on 10?' });
+    const { outcome } = run({ planner: [asked], verifier: [verdict(false, 'the rule says 8% rounded to cents')] }, []);
+    expect(await outcome).toMatchObject({ status: 'invalid_plan', message: expect.stringContaining('8% rounded') });
   });
 
   it('stops with invalid_plan when the verifier does not confirm that the test covers the goal', async () => {

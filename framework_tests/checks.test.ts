@@ -80,7 +80,7 @@ describe('checkConventions rejects in the YAML file', () => {
 
 describe('checkMatchesPlan', () => {
   const plan = (name: string, ...ids: string[]) => ({
-    tier: 'e2e' as const, file: FILE, summary: '', missingApi: [], alreadyCovered: '', notAllowed: '',
+    tier: 'e2e' as const, file: FILE, summary: '', missingApi: [], alreadyCovered: '', openQuestion: '', notAllowed: '',
     tests: [{ name, rule: '', fixtures: [], steps: [], cases: ids.map((id) => ({ id, kind: 'positive' as const, input: '', expected: '' })) }],
   });
   it.each([

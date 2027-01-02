@@ -95,6 +95,12 @@ export function makeJudge({ root, model, log, count }: JudgeInput) {
       return ask(claim, evidence);
     },
 
+    /** The planner's claim that the goal leaves open which result is right, so the agents should ask. */
+    async unclear(question: string, goal: string, evidence: Evidence): Promise<Decision> {
+      const claim = `The Planner says the goal "${goal}" does not say which result is right, so the agents should stop and ask: "${question}". Confirm only if the goal really leaves that open, and the test's rule does not answer it.`;
+      return ask(claim, evidence);
+    },
+
     /** A fix that changes expected values or case data, which can hide a real bug. */
     async fix(triage: Triage, changes: string[], diff: string, evidence: Evidence): Promise<Decision> {
       const claim = [

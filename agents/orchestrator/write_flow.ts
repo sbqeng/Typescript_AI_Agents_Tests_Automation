@@ -14,6 +14,7 @@ import { makeJudge } from './decide';
 export type Status =
   | 'passed' // the test passes and is in tests/
   | 'diagnosed' // the cause is outside the test file: the change is shown, not made
+  | 'needs_input' // the goal leaves open which result is right: the agents ask the person
   | 'undecided' // the verifier did not confirm the same cause twice: nothing was changed
   | 'already_covered' // an existing test already covers the goal: nothing was written
   | 'not_allowed' // no test may do what the goal asks, e.g. open another site
@@ -123,6 +124,12 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   }
   if (plan.missingApi.length > 0) {
     return finish('blocked', `add these to src/pages first: ${plan.missingApi.join(', ')}`);
+  }
+  if (plan.openQuestion && plan.tests.length === 0) {
+    const existingFile = readTestFiles(root, plan.file) ?? { code: '', params: '' };
+    const decision = await judge.unclear(plan.openQuestion, goal, { file: plan.file, files: existingFile, failures: [], context: '' });
+    if (!decision.accepted) return finish('invalid_plan', `the planner's question was not confirmed: ${decision.reason}`, { file: plan.file });
+    return finish('needs_input', `${plan.openQuestion} Nothing was written. Confirmed: ${decision.reason}`, { file: plan.file });
   }
   const cases = plan.tests.reduce((sum, t) => sum + t.cases.length, 0);
   log.step('planner', `${plan.file}: ${plan.tests.length} test(s), ${cases} case(s)`);
@@ -272,7 +279,18 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
           problems = [`your ${triage.category} verdict was not accepted: ${decision.reason}`];
           continue;
         }
-        if (triage.category === 'APP_BUG') return finish('app_bug', `${triage.rootCause} Confirmed: ${decision.reason}`, detail);
+        if (triage.category === 'APP_BUG') {
+          // The test is right and the shop is wrong: the failing test stays in tests/, as the shop's rules require.
+          // Kept only when every planned test fails again on a rerun: a test that passes sometimes is not kept.
+          const again = await runTests(root, file, log.path('report-app-bug-rerun.json'));
+          const failingAgain = new Set(again.failures.map((f) => f.title));
+          const steady = result.failures.filter((f) => isPlanned(checkedPlan, f.title)).every((f) => failingAgain.has(f.title));
+          keep = steady;
+          const fate = steady
+            ? 'The test stays in tests/ and fails until the shop is fixed.'
+            : `The test is not kept: it passed on a rerun. The files are in ${log.dir}.`;
+          return finish('app_bug', `${triage.rootCause} Confirmed: ${decision.reason} ${fate}`, detail);
+        }
         if (triage.category === 'ENVIRONMENT') return finish('environment', `${triage.rootCause} Confirmed: ${decision.reason}`, detail);
         return finish('diagnosed', `${triage.rootCause} Suggested change: ${triage.change} Confirmed: ${decision.reason}`, detail);
       }
