@@ -380,6 +380,10 @@ the test.
 | 🔎 `diagnosed` | The cause is outside the test and its YAML file, e.g. in `src/pages/`, and the verifier confirmed it | Fix it there. Agents can't change `src/` |
 | ❌ `not_fixed` | No fix passed every run, and no other cause was confirmed, in 3 rounds | Read the run folder |
 | 🐞 `app_bug` | The debugger and the verifier both think the site is wrong | Check it yourself |
+| ✅ `already_covered` | An existing test covers the goal, confirmed by the verifier. Nothing was written. Exit code 0 | Read the test it names |
+| ❓ `needs_input` | The goal leaves open which result is right. The question is shown. Nothing was written. Exit code 0 | Answer the question, then run again |
+| 🛠 `diagnosed` | The cause is in `src/`, confirmed by the verifier. The change is shown, not made | Make the change in `src/` |
+| 🤔 `undecided` | The same cause was not confirmed twice. Nothing was changed | Read both opinions in the message |
 | 🌐 `environment` | Network, browser or loading problem. The error is shown | Check the address in it first, then the network |
 
 > [!WARNING]
@@ -402,6 +406,10 @@ the test.
 | 📝 `rejected` | No version passed the checks | Read the problems in the run folder |
 | ❌ `failed` | Still failing after 3 debug rounds | Read the run folder |
 | 🐞 `app_bug` | The debugger and the verifier both think the site is wrong | Check it yourself |
+| ✅ `already_covered` | An existing test covers the goal, confirmed by the verifier. Nothing was written. Exit code 0 | Read the test it names |
+| ❓ `needs_input` | The goal leaves open which result is right. The question is shown. Nothing was written. Exit code 0 | Answer the question, then run again |
+| 🛠 `diagnosed` | The cause is in `src/`, confirmed by the verifier. The change is shown, not made | Make the change in `src/` |
+| 🤔 `undecided` | The same cause was not confirmed twice. Nothing was changed | Read both opinions in the message |
 | 🌐 `environment` | Network or browser problem. The error is shown | Check the address in it first, then the network |
 
 **Only a passing test stays in `tests/`.** When the file existed already, its old tests run first. Those that

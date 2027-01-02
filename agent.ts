@@ -86,7 +86,8 @@ async function main(): Promise<number> {
   showExpectationChanges(outcome.expectationChanges);
   console.log(`Debug attempts: ${outcome.debugAttempts}   Tokens: ${outcome.tokens.input} in, ${outcome.tokens.output} out`);
   console.log(`Details: ${path.relative(process.cwd(), log.dir)}/`);
-  return outcome.status === 'passed' ? 0 : 1;
+  // Nothing to fix: the test exists already, or the goal needs an answer first. Both are valid ends.
+  return ['passed', 'already_covered', 'needs_input'].includes(outcome.status) ? 0 : 1;
 }
 
 const whereTestsRun = (runTests: RunTests): string =>
