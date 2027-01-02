@@ -29,6 +29,16 @@ a wrong order is refused:
   quantity as text: { items: [{ product_id: 1, qty: '2' }], discountCode: null, error: qty must be a whole number from 1 to 20 }
   unknown code: { items: [{ product_id: 1, qty: 1 }], discountCode: FREESTUFF, error: unknown discount code FREESTUFF }
 
+# Rule: Negative: an order for more sheets than are in stock gets 409 and the reason.
+an order beyond the stock is refused:
+  sold out: { items: [{ product_id: 11, qty: 1 }], error: 'Confetti Terrazzo: sold out' }
+  more than are left: { items: [{ product_id: 9, qty: 4 }], error: 'Midnight Star and Cross: only 3 left' }
+
+# Rule: An order for all the sheets left of a pattern is accepted.
+the last sheets in stock can be ordered:
+  items: [{ product_id: 9, qty: 3 }]
+  total: 8280
+
 # Rule: The delivery details sent with an order are stored on it.
 delivery details are kept:
   items: [{ product_id: 1, qty: 1 }]

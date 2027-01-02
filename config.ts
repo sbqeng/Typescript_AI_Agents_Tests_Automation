@@ -19,6 +19,8 @@ export const LIMITS = {
   planAttempts: 2,
   /** Attempts for the executor to produce a file that passes the checks. */
   writeAttempts: 3,
+  /** Reruns, without a model, of a failing test that the plan doesn't touch, to see whether it fails every time. */
+  flakyReruns: 3,
   /** Debugger rounds after the first failing run. */
   debugAttempts: 3,
   /** `npm run debug`: attempts for the executor to write one approved fix. */

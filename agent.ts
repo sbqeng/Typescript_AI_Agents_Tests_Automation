@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { allTests, debugTest, findTest } from './agents/orchestrator/debug_flow';
+import { exitCodeFor } from './agents/orchestrator/exit_code';
 import { orchestrate } from './agents/orchestrator/write_flow';
 import { makeModel, modelSpec, ROLES, sandboxMode, type Role } from './config';
 import { RunLog } from './tools/run_log';
@@ -86,7 +87,7 @@ async function main(): Promise<number> {
   showExpectationChanges(outcome.expectationChanges);
   console.log(`Debug attempts: ${outcome.debugAttempts}   Tokens: ${outcome.tokens.input} in, ${outcome.tokens.output} out`);
   console.log(`Details: ${path.relative(process.cwd(), log.dir)}/`);
-  return outcome.status === 'passed' ? 0 : 1;
+  return exitCodeFor(outcome.status);
 }
 
 const whereTestsRun = (runTests: RunTests): string =>

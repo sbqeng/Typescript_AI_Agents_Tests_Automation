@@ -173,8 +173,12 @@ Ctrl+C stops the run at any moment, and both files are put back as they were.
 | ✅ `passed` | The test passes and is in `tests/` | Review it (step 5) |
 | ⛔ `blocked` | A page object lacks something, and it really doesn't exist | Add it to `src/pages/`, run again |
 | 🚫 `not_allowed` | No test may do this, e.g. open another site. The reason is shown | Change the goal |
-| 🐞 `app_bug` | The debugger blamed the site, and the verifier confirmed it | Check the site yourself |
+| 🐞 `app_bug` | The debugger blamed the site, and the verifier confirmed it. A failing planned test stays in `tests/` only if it fails again on a rerun; otherwise it is removed | Check the site yourself. Read the message for which one happened |
 | 🌐 `environment` | A network or browser problem. The error is shown | Check the address in it first, then the network |
+| ✅ `already_covered` | An existing test covers the goal, confirmed by the verifier. Nothing was written. Exit code 0 | Read the test it names |
+| ❓ `needs_input` | The goal leaves open which result is right. The question is shown, and the run wrote nothing. Exit code 0 | Answer the question, then run again |
+| 🛠 `diagnosed` | The cause is in `src/`, confirmed by the verifier. The change is shown, not made | Make the change in `src/` |
+| 🤔 `undecided` | The same cause was not confirmed twice. Nothing was changed | Read both opinions in the message |
 | 📝 `invalid_plan` | No usable plan in 2 attempts | Reword the goal |
 | 📝 `rejected` | No file passed the checks in 3 attempts | Read `executor-N-problems.txt` |
 | ❌ `failed` | Still failing after 3 debug rounds | Read `debugger-N.md` and `verifier-N.json` |
@@ -541,7 +545,7 @@ quadrantChart
 
 | Id | Gap | Why it matters | Where | Suggested fix | Calls |
 |:---|:---|:---|:---|:---|---:|
-| **G8** | `npm run agent` has **no `diagnosed` outcome** | When the cause is in `src/`, the debugger can't say so; it uses all 3 rounds, then reports `failed` | The debug loop in [write_flow.ts](write_flow.ts) | Reuse the `diagnosed` path from [debug_flow.ts](debug_flow.ts), confirmed by the verifier | 0 |
+| **G8** | `npm run agent` finds a cause in `src/` only when it has no fix to give | Done in this PR: a cause in `src/`, confirmed by the verifier, ends as `diagnosed` | [write_flow.ts](write_flow.ts) | Check it on a real run | 0 |
 | **G9** | **No resume** after a usage limit or a crash | The plan and the written test are redone from the start | Both flows | `--resume <run folder>` that reuses the last valid plan and version | −1 to −2 |
 | **G10** | The code checks of claims are **patterns** | An error text they don't know can let a wrong verdict through, or refuse a right one | [claims.ts](../../tools/claims.ts); the "missing" check only reads `Class.member` | Grow the patterns from real runs; ask the planner for `Class.member` only | 0 |
 | **G11** | One goal makes **one file** | A goal across screens, or several goals at once, needs several runs | The plan has one `file` | A list of goals in one run, each with its own plan | 0 |

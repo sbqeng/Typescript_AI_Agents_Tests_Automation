@@ -12,14 +12,17 @@ test('the shop is up', async ({ shopApi, data }) => {
 test.each('products match the catalogue', async ({ shopApi, data }) => {
   const products = await (await shopApi.products()).json();
 
-  expect(products).toHaveLength(6);
+  expect(products).toHaveLength(12);
   expect(products.at(data.id - 1)).toEqual({
     id: data.id,
     name: data.name,
     price: data.price,
     desc: expect.stringMatching(/\w/),
     art: expect.stringMatching(/\w/),
-    colour: expect.stringMatching(/^#/),
+    material: expect.stringMatching(/\w/),
+    rooms: expect.any(Array),
+    stock_label: data.stock,
+    most_per_order: data.most,
   });
 });
 

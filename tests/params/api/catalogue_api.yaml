@@ -2,19 +2,25 @@
 the shop is up:
   status: ok
 
-# Rule: Every pattern is listed once, in order, with its number, name, price in cents, description and picture.
+# Rule: Every pattern is listed once, in order, with its number, name, price in cents, description, picture and stock, and the most sheets that one order may have.
 products match the catalogue:
-  Lapis Hexagon: { id: 1, name: Lapis Hexagon, price: 1450 }
-  Terracotta Square: { id: 2, name: Terracotta Square, price: 980 }
-  Verdigris Fish Scale: { id: 3, name: Verdigris Fish Scale, price: 1620 }
-  Marble Arabesque: { id: 4, name: Marble Arabesque, price: 2490 }
-  Saffron Penny Round: { id: 5, name: Saffron Penny Round, price: 1190 }
-  Obsidian Chevron: { id: 6, name: Obsidian Chevron, price: 1880 }
+  Lapis Hexagon: { id: 1, name: Lapis Hexagon, price: 1450, stock: In stock, most: 20 }
+  Terracotta Square: { id: 2, name: Terracotta Square, price: 980, stock: In stock, most: 20 }
+  Verdigris Fish Scale: { id: 3, name: Verdigris Fish Scale, price: 1620, stock: In stock, most: 20 }
+  Marble Arabesque: { id: 4, name: Marble Arabesque, price: 2490, stock: In stock, most: 20 }
+  Saffron Penny Round: { id: 5, name: Saffron Penny Round, price: 1190, stock: In stock, most: 20 }
+  Obsidian Chevron: { id: 6, name: Obsidian Chevron, price: 1880, stock: In stock, most: 20 }
+  Sage Subway: { id: 7, name: Sage Subway, price: 1040, stock: In stock, most: 20 }
+  Ivory Zellige: { id: 8, name: Ivory Zellige, price: 2150, stock: In stock, most: 20 }
+  Midnight Star and Cross: { id: 9, name: Midnight Star and Cross, price: 2760, stock: Only 3 left, most: 3 }
+  Blush Picket: { id: 10, name: Blush Picket, price: 1730, stock: In stock, most: 20 }
+  Confetti Terrazzo: { id: 11, name: Confetti Terrazzo, price: 1990, stock: Sold out, most: 0 }
+  Cobalt Encaustic: { id: 12, name: Cobalt Encaustic, price: 2240, stock: In stock, most: 20 }
 
 # Rule: The shop recommends three different patterns, all from its catalogue.
 recommendations are known products:
   count: 3
-  known: [1, 2, 3, 4, 5, 6]
+  known: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
 # Rule: Recommendations answer within 0.8 seconds, the time that the shop's own tests allow.
 recommendations respond quickly:

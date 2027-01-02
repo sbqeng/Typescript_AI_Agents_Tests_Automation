@@ -74,7 +74,7 @@ is called. Running one file works; `file.ts:line` filters don't. Use `-g "invali
 ## Data
 
 - `src/data/users.ts` — two customers and six personas, whose names and passwords the YAML files repeat. They are public, in the shop's README.
-- `src/data/products.ts` — the six products, in whole cents (page objects take a product by its name), and the discount codes.
+- `src/data/products.ts` — the twelve products, in whole cents (page objects take a product by its name), and the discount codes.
 - `src/data/checkout_factory.ts` — random checkout details from Faker.
 
 ## The shop

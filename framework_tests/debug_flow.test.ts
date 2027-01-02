@@ -199,7 +199,8 @@ describe('debugTest', () => {
       { debugger: [triage('APP_BUG'), ...Array(n - 1).fill(triage('TEST_DEFECT'))], verifier: Array(n).fill(verdict(false, 'src/ looks right')) },
       [failed(5)],
     );
-    expect(await outcome).toMatchObject({ status: 'not_fixed', message: expect.stringContaining('src/ looks right') });
+    expect(await outcome).toMatchObject({ status: 'undecided', message: expect.stringContaining('src/ looks right') });
+    expect(models.verifier.doGenerateCalls).toHaveLength(2);
     expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('your verdict was not accepted: src/ looks right');
   });
 

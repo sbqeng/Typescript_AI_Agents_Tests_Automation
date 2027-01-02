@@ -1,7 +1,8 @@
 import type { Locator } from '@playwright/test';
-import { randomCheckoutInfo } from '../data/checkout_factory';
+import { type CheckoutInfo, randomCheckoutInfo } from '../data/checkout_factory';
 import { productNamed, type ProductName } from '../data/products';
 import { BasePage } from './base_page';
+import type { CheckoutCompletePage } from './checkout_complete_page';
 import type { CheckoutOverviewPage } from './checkout_overview_page';
 import { ProductPage } from './product_page';
 import { SiteHeader } from './site_header';
@@ -48,6 +49,16 @@ export class InventoryPage extends BasePage {
     return this.locator('add_to_cart_button', { id: productNamed(product).id });
   }
 
+  /** What the shop says about the stock: 'In stock', 'Only 3 left' or 'Sold out'. */
+  stockLabel(product: ProductName): Locator {
+    return this.locator('stock_label', { id: productNamed(product).id });
+  }
+
+  /** The disabled button of a product with no sheets left. */
+  soldOutButton(product: ProductName): Locator {
+    return this.locator('sold_out_button', { id: productNamed(product).id });
+  }
+
   removeButton(product: ProductName): Locator {
     return this.locator('remove_button', { id: productNamed(product).id });
   }
@@ -91,6 +102,17 @@ export class InventoryPage extends BasePage {
     const infoPage = await (await this.header.goToCart()).goToCheckout();
     await infoPage.fillInfo(randomCheckoutInfo());
     return infoPage.continueToOverview();
+  }
+
+  /** Put one pattern in the cart, raise its quantity by `more`, and place the order. */
+  async orderMore(product: ProductName, more: number, details: CheckoutInfo): Promise<CheckoutCompletePage> {
+    await this.addToCart(product);
+    const cartPage = await this.header.goToCart();
+    await cartPage.increase(product, more);
+    const infoPage = await cartPage.goToCheckout();
+    await infoPage.fillInfo(details);
+    const overviewPage = await infoPage.continueToOverview();
+    return overviewPage.finish();
   }
 
   async openProduct(product: ProductName): Promise<ProductPage> {

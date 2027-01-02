@@ -80,7 +80,7 @@ describe('checkConventions rejects in the YAML file', () => {
 
 describe('checkMatchesPlan', () => {
   const plan = (name: string, ...ids: string[]) => ({
-    tier: 'e2e' as const, file: FILE, summary: '', missingApi: [], notAllowed: '',
+    tier: 'e2e' as const, file: FILE, summary: '', missingApi: [], alreadyCovered: '', openQuestion: '', notAllowed: '',
     tests: [{ name, rule: '', fixtures: [], steps: [], cases: ids.map((id) => ({ id, kind: 'positive' as const, input: '', expected: '' })) }],
   });
   it.each([
@@ -108,7 +108,7 @@ describe('checkNotWeakened', () => {
   it('lets a test with one case get more, when its own values stay', () => {
     const grow = (account: string): TestFiles => ({
       code: LOGIN.code.replace("test('login survives", "test.each('login survives"),
-      params: LOGIN.params.replace('  account: Signed in as anna\n  products: 6\n', `  anna: { account: ${account}, products: 6 }\n  again: { account: x, products: 1 }\n`),
+      params: LOGIN.params.replace('  account: Signed in as anna\n  products: 12\n', `  anna: { account: ${account}, products: 12 }\n  again: { account: x, products: 1 }\n`),
     });
     expect(problems(grow('Signed in as anna'))).toBe('');
     expect(checkNotWeakened(LOGIN, grow('Signed in as anna'))).toEqual([]);

@@ -1,31 +1,31 @@
-# Rule: Each option puts all six patterns in the order that it names.
+# Rule: Each option puts all twelve patterns in the order that it names.
 sorting orders the products:
   name a to z:
     option: az
-    products: [Lapis Hexagon, Marble Arabesque, Obsidian Chevron, Saffron Penny Round, Terracotta Square, Verdigris Fish Scale]
+    products: [Blush Picket, Cobalt Encaustic, Confetti Terrazzo, Ivory Zellige, Lapis Hexagon, Marble Arabesque, Midnight Star and Cross, Obsidian Chevron, Saffron Penny Round, Sage Subway, Terracotta Square, Verdigris Fish Scale]
   name z to a:
     option: za
-    products: [Verdigris Fish Scale, Terracotta Square, Saffron Penny Round, Obsidian Chevron, Marble Arabesque, Lapis Hexagon]
+    products: [Verdigris Fish Scale, Terracotta Square, Sage Subway, Saffron Penny Round, Obsidian Chevron, Midnight Star and Cross, Marble Arabesque, Lapis Hexagon, Ivory Zellige, Confetti Terrazzo, Cobalt Encaustic, Blush Picket]
   price low to high:
     option: lohi
-    products: [Terracotta Square, Saffron Penny Round, Lapis Hexagon, Verdigris Fish Scale, Obsidian Chevron, Marble Arabesque]
+    products: [Terracotta Square, Sage Subway, Saffron Penny Round, Lapis Hexagon, Verdigris Fish Scale, Blush Picket, Obsidian Chevron, Confetti Terrazzo, Ivory Zellige, Cobalt Encaustic, Marble Arabesque, Midnight Star and Cross]
   price high to low:
     option: hilo
-    products: [Marble Arabesque, Obsidian Chevron, Verdigris Fish Scale, Lapis Hexagon, Saffron Penny Round, Terracotta Square]
+    products: [Midnight Star and Cross, Marble Arabesque, Cobalt Encaustic, Ivory Zellige, Confetti Terrazzo, Obsidian Chevron, Blush Picket, Verdigris Fish Scale, Lapis Hexagon, Saffron Penny Round, Sage Subway, Terracotta Square]
 
 # Rule: Edge: before anybody sorts, the patterns are in order from A to Z.
 the default sort is by name:
   option: az
-  products: [Lapis Hexagon, Marble Arabesque, Obsidian Chevron, Saffron Penny Round, Terracotta Square, Verdigris Fish Scale]
+  products: [Blush Picket, Cobalt Encaustic, Confetti Terrazzo, Ivory Zellige, Lapis Hexagon, Marble Arabesque, Midnight Star and Cross, Obsidian Chevron, Saffron Penny Round, Sage Subway, Terracotta Square, Verdigris Fish Scale]
 
 # Rule: The chosen order is remembered when the page is reloaded.
 the sort order survives a reload:
   by name:
     option: za
-    products: [Verdigris Fish Scale, Terracotta Square, Saffron Penny Round, Obsidian Chevron, Marble Arabesque, Lapis Hexagon]
+    products: [Verdigris Fish Scale, Terracotta Square, Sage Subway, Saffron Penny Round, Obsidian Chevron, Midnight Star and Cross, Marble Arabesque, Lapis Hexagon, Ivory Zellige, Confetti Terrazzo, Cobalt Encaustic, Blush Picket]
   by price:
     option: hilo
-    products: [Marble Arabesque, Obsidian Chevron, Verdigris Fish Scale, Lapis Hexagon, Saffron Penny Round, Terracotta Square]
+    products: [Midnight Star and Cross, Marble Arabesque, Cobalt Encaustic, Ivory Zellige, Confetti Terrazzo, Obsidian Chevron, Blush Picket, Verdigris Fish Scale, Lapis Hexagon, Saffron Penny Round, Sage Subway, Terracotta Square]
 
 # Rule: Only patterns with the text in their name or description stay, in any case and without spaces around it.
 search filters the products:
@@ -35,17 +35,17 @@ search filters the products:
   by description: { text: corners, products: [Saffron Penny Round] }
   empty shows all:
     text: ''
-    products: [Lapis Hexagon, Marble Arabesque, Obsidian Chevron, Saffron Penny Round, Terracotta Square, Verdigris Fish Scale]
+    products: [Blush Picket, Cobalt Encaustic, Confetti Terrazzo, Ivory Zellige, Lapis Hexagon, Marble Arabesque, Midnight Star and Cross, Obsidian Chevron, Saffron Penny Round, Sage Subway, Terracotta Square, Verdigris Fish Scale]
 
 # Rule: Negative: a text that no pattern has shows a message, and its button brings all patterns back.
 a search without a match can be cleared:
   text: velvet
   message: No pattern matches “velvet”.
-  products: [Lapis Hexagon, Marble Arabesque, Obsidian Chevron, Saffron Penny Round, Terracotta Square, Verdigris Fish Scale]
+  products: [Blush Picket, Cobalt Encaustic, Confetti Terrazzo, Ivory Zellige, Lapis Hexagon, Marble Arabesque, Midnight Star and Cross, Obsidian Chevron, Saffron Penny Round, Sage Subway, Terracotta Square, Verdigris Fish Scale]
 
 # Rule: Every pattern shows its price for one sheet.
 prices are shown per sheet:
-  prices: [$14.50 / sheet, $24.90 / sheet, $18.80 / sheet, $11.90 / sheet, $9.80 / sheet, $16.20 / sheet]
+  prices: [$17.30 / sheet, $22.40 / sheet, $19.90 / sheet, $21.50 / sheet, $14.50 / sheet, $24.90 / sheet, $27.60 / sheet, $18.80 / sheet, $11.90 / sheet, $10.40 / sheet, $9.80 / sheet, $16.20 / sheet]
 
 # Rule: A click on a pattern opens its page, with its name and price. The way back leads to all patterns.
 the product page shows the product:
@@ -55,6 +55,12 @@ the product page shows the product:
   Marble Arabesque: { product: Marble Arabesque, price: '$24.90 per sheet, VAT included' }
   Saffron Penny Round: { product: Saffron Penny Round, price: '$11.90 per sheet, VAT included' }
   Obsidian Chevron: { product: Obsidian Chevron, price: '$18.80 per sheet, VAT included' }
+  Sage Subway: { product: Sage Subway, price: '$10.40 per sheet, VAT included' }
+  Ivory Zellige: { product: Ivory Zellige, price: '$21.50 per sheet, VAT included' }
+  Midnight Star and Cross: { product: Midnight Star and Cross, price: '$27.60 per sheet, VAT included' }
+  Blush Picket: { product: Blush Picket, price: '$17.30 per sheet, VAT included' }
+  Confetti Terrazzo: { product: Confetti Terrazzo, price: '$19.90 per sheet, VAT included' }
+  Cobalt Encaustic: { product: Cobalt Encaustic, price: '$22.40 per sheet, VAT included' }
 
 # Rule: Adding from the pattern's own page counts it in the cart and offers to remove it.
 the product page adds to the cart:
@@ -64,3 +70,42 @@ the product page adds to the cart:
 # Rule: Three patterns are recommended under 'Picked for you'.
 recommendations are shown:
   count: 3
+
+# Rule: Negative: a pattern with no sheets left says Sold out, and its button cannot be clicked.
+a sold out pattern cannot be added:
+  product: Confetti Terrazzo
+  label: Sold out
+
+# Rule: Edge: a pattern with few sheets left says how many.
+a low stock pattern says how many are left:
+  product: Midnight Star and Cross
+  label: Only 3 left
+
+# Rule: Edge: plus in the cart goes up to the sheets left in stock and no further, and the badge follows.
+the cart stops at the sheets left:
+  up to the last sheet: { product: Midnight Star and Cross, plus: 2, quantity: '3' }
+  one more than is left: { product: Midnight Star and Cross, plus: 3, quantity: '3' }
+  many more than are left: { product: Midnight Star and Cross, plus: 6, quantity: '3' }
+
+# Rule: Positive: an order for all the sheets left of a pattern gets an order number.
+ordering the last sheets gives an order number:
+  product: Midnight Star and Cross
+  plus: 2
+  firstName: Anna
+  lastName: Tiler
+  postalCode: '10115'
+  orderNumber: '1001'
+
+# Rule: Edge: after an order for all the sheets left of a pattern, the patterns screen says Sold out and its button cannot be clicked.
+ordering the last sheets sells a pattern out:
+  product: Midnight Star and Cross
+  plus: 2
+  firstName: Anna
+  lastName: Tiler
+  postalCode: '10115'
+  label: Sold out
+
+# Rule: Negative: the product page of a pattern with no sheets left says Sold out, and its button cannot be clicked.
+the product page of a sold out pattern cannot add it:
+  product: Confetti Terrazzo
+  label: Sold out

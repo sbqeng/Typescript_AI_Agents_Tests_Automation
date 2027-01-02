@@ -13,6 +13,10 @@ import { makeJudge } from './decide';
 
 export type Status =
   | 'passed' // the test passes and is in tests/
+  | 'diagnosed' // the cause is outside the test file: the change is shown, not made
+  | 'needs_input' // the goal leaves open which result is right: the agents ask the person
+  | 'undecided' // the verifier did not confirm the same cause twice: nothing was changed
+  | 'already_covered' // an existing test already covers the goal: nothing was written
   | 'not_allowed' // no test may do what the goal asks, e.g. open another site
   | 'blocked' // the page objects lack something the goal needs
   | 'invalid_plan' // the planner never produced a usable plan
@@ -40,6 +44,18 @@ export interface OrchestratorInput {
   log: RunLog;
   runTests?: RunTests;
 }
+
+/** The planner said an existing test covers the goal: the named title must really be in that file. */
+function coveredProblems(root: string, plan: TestPlan): string[] {
+  if (plan.tests.length > 0 || !plan.alreadyCovered) return [];
+  const existing = readTestFiles(root, plan.file);
+  if (!existing) return [`alreadyCovered names ${plan.file}, which does not exist`];
+  const titles = new Set(outlineTests(existing).flatMap(titlesOf));
+  return titles.has(plan.alreadyCovered) ? [] : [`alreadyCovered "${plan.alreadyCovered}" is not a test or case title in ${plan.file}: copy the title exactly`];
+}
+
+/** Whether the executor changed nothing: the same code and values as the files before. */
+const unchanged = (files: TestFiles, before: TestFiles): boolean => files.code === before.code && files.params === before.params;
 
 const NO_FILES = 'the answer has no complete ```ts or ```yaml code block';
 
@@ -90,14 +106,30 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
           ...alreadyInLibrary(root, result.plan.missingApi).map(
             (entry) => `missingApi lists ${entry}, which already exists in src/: use it, and list only what is really missing`,
           ),
+          ...coveredProblems(root, result.plan),
         ]
       : ['the answer was not valid JSON matching the plan schema'];
     if (planProblems.length === 0) plan = result.plan;
     else log.step('planner', `plan rejected: ${planProblems.join('; ')}`);
   }
   if (!plan) return finish('invalid_plan', planProblems.join('; '));
+  const judge = makeJudge({ root, model: models.verifier, log, count });
+  if (plan.tests.length === 0 && plan.alreadyCovered && plan.missingApi.length === 0) {
+    const existing = readTestFiles(root, plan.file);
+    const decision = await judge.covers(plan.alreadyCovered, goal, { file: plan.file, files: existing!, failures: [], context: '' });
+    if (!decision.accepted) {
+      return finish('invalid_plan', `the planner's claim that "${plan.alreadyCovered}" covers the goal was not confirmed: ${decision.reason}`, { file: plan.file });
+    }
+    return finish('already_covered', `${plan.alreadyCovered} already covers this goal in ${plan.file}. Nothing was written. Confirmed: ${decision.reason}`, { file: plan.file });
+  }
   if (plan.missingApi.length > 0) {
     return finish('blocked', `add these to src/pages first: ${plan.missingApi.join(', ')}`);
+  }
+  if (plan.openQuestion && plan.tests.length === 0) {
+    const existingFile = readTestFiles(root, plan.file) ?? { code: '', params: '' };
+    const decision = await judge.unclear(plan.openQuestion, goal, { file: plan.file, files: existingFile, failures: [], context: '' });
+    if (!decision.accepted) return finish('invalid_plan', `the planner's question was not confirmed: ${decision.reason}`, { file: plan.file });
+    return finish('needs_input', `${plan.openQuestion} Nothing was written. Confirmed: ${decision.reason}`, { file: plan.file });
   }
   const cases = plan.tests.reduce((sum, t) => sum + t.cases.length, 0);
   log.step('planner', `${plan.file}: ${plan.tests.length} test(s), ${cases} case(s)`);
@@ -118,7 +150,18 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     ...checkTypes(root, file, candidate.code),
   ];
 
-  // 2. Write, until the checks pass
+  // 2. When extending a file, learn which of its tests fail already: they are not this run's business.
+  let failedBefore = new Set<string>();
+  if (existing) {
+    log.step('playwright', `running ${file} as it is, to know which tests fail already`);
+    const before = await runTests(root, file, log.path('report-before.json'));
+    if (isEnvironmentFailure(before)) return finish('environment', environmentMessage(before), { file, failures: before.failures });
+    const titles = new Set(outlineTests(existing).flatMap(titlesOf));
+    failedBefore = new Set(before.failures.map((f) => f.title).filter((title) => titles.has(title) && !isPlanned(checkedPlan, title)));
+    if (failedBefore.size > 0) log.step('playwright', `${failedBefore.size} test(s) fail already and are left as they are`);
+  }
+
+  // 3. Write, until the checks pass
   let files: TestFiles | undefined;
   let previous: Attempt | undefined;
   for (let attempt = 1; attempt <= LIMITS.writeAttempts && !files; attempt += 1) {
@@ -126,7 +169,11 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     const result = await runExecutor({ root, model: models.executor, plan, existing, previous });
     count(result.usage);
     log.save(`executor-${attempt}.md`, result.answer);
-    const problems = result.files ? check(result.files, existing) : [NO_FILES];
+    const problems = !result.files
+      ? [NO_FILES]
+      : existing && unchanged(result.files, existing)
+        ? ['the files are unchanged: add the planned cases, or answer with alreadyCovered when a test already has them']
+        : check(result.files, existing);
     if (problems.length === 0) {
       files = result.files;
       log.step('checks', 'conventions, plan and types OK');
@@ -138,22 +185,17 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   }
   if (!files) return finish('rejected', `no version passed the checks: ${previous?.problems.slice(0, 3).join('; ')}`);
 
-  // 3. When extending a file, learn which of its tests fail already: they are not this run's business.
-  let failedBefore = new Set<string>();
-  if (existing) {
-    log.step('playwright', `running ${file} as it is, to know which tests fail already`);
-    const before = await runTests(root, file, log.path('report-before.json'));
-    if (isEnvironmentFailure(before)) return finish('environment', environmentMessage(before), { file, failures: before.failures });
-    const titles = new Set(outlineTests(existing).flatMap(titlesOf));
-    failedBefore = new Set(before.failures.map((f) => f.title).filter((title) => titles.has(title) && !isPlanned(checkedPlan, title)));
-    if (failedBefore.size > 0) log.step('playwright', `${failedBefore.size} test(s) fail already and are left as they are`);
-  }
-
   // 4. Run, and debug until green or out of attempts
-  const judge = makeJudge({ root, model: models.verifier, log, count });
   const planContext = `The plan:\n${JSON.stringify(plan, null, 2)}`;
+  const tried: string[] = [];
+  let refused: { key: string; reason: string } | undefined;
   let keep = false;
   let stillFailing: string[] = [];
+  const flaky = new Set<string>();
+  // The tests the file had before and the plan doesn't touch.
+  const untouched = new Set(
+    (existing ? outlineTests(existing).flatMap(titlesOf) : []).filter((title) => !isPlanned(checkedPlan, title)),
+  );
   const restore = (): void => {
     if (keep) return;
     if (existing) writeTestFiles(root, file, existing);
@@ -162,6 +204,30 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   process.once('exit', restore);
   try {
     let runNumber = 0;
+    // A test the plan doesn't touch that passes on a rerun fails only sometimes: no model call for it.
+    // A planned test that passes on a rerun comes and goes: the run stops and says so, without a debugger call.
+    const dropFlaky = async (failures: TestFailure[]): Promise<{ failures: TestFailure[]; comesAndGoes: string[] }> => {
+      const suspects = new Set(failures.map((f) => f.title).filter((title) => untouched.has(title) || isPlanned(checkedPlan, title)));
+      const passedNow = new Set<string>();
+      for (let rerun = 1; rerun <= LIMITS.flakyReruns && suspects.size > 0; rerun += 1) {
+        log.step('playwright', `running ${file} again, without a model: ${[...suspects].join(', ')}`);
+        const again = await runTests(root, file, log.path(`report-${runNumber}-rerun-${rerun}.json`));
+        if (isEnvironmentFailure(again)) break;
+        const failed = new Set(again.failures.map((f) => f.title));
+        for (const title of suspects) {
+          if (failed.has(title)) continue;
+          suspects.delete(title);
+          passedNow.add(title);
+          log.step('playwright', `"${title}" passed this time: it fails only sometimes`);
+        }
+      }
+      // Only this run's reruns excuse a failure: a later fix can break a test that failed only sometimes before.
+      for (const title of suspects) flaky.delete(title);
+      const comesAndGoes = [...passedNow].filter((title) => isPlanned(checkedPlan, title));
+      for (const title of passedNow) if (!comesAndGoes.includes(title)) flaky.add(title);
+      return { failures: failures.filter((f) => !passedNow.has(f.title) || comesAndGoes.includes(f.title)), comesAndGoes };
+    };
+
     const run = async (candidate: TestFiles) => {
       runNumber += 1;
       writeTestFiles(root, file, candidate);
@@ -169,10 +235,12 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       log.step('playwright', `running ${file}`);
       const result = await runTests(root, file, log.path(`report-${runNumber}.json`));
       stillFailing = result.failures.filter((f) => failedBefore.has(f.title)).map((f) => f.title);
-      const failures = result.failures.filter((f) => !failedBefore.has(f.title));
+      let failures = result.failures.filter((f) => !failedBefore.has(f.title));
+      let comesAndGoes: string[] = [];
+      if (!isEnvironmentFailure(result)) ({ failures, comesAndGoes } = await dropFlaky(failures));
       const known = stillFailing.length > 0 ? `, ${stillFailing.length} failed before too` : '';
       log.step('playwright', `${result.passed} passed, ${failures.length} failed${known}`);
-      return { passed: result.passed, failures };
+      return { passed: result.passed, failures, comesAndGoes };
     };
 
     const firstVersion = files;
@@ -183,6 +251,9 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       if (isEnvironmentFailure(result)) {
         return finish('environment', environmentMessage(result), detail);
       }
+      if (result.comesAndGoes.length > 0) {
+        return finish('failed', `${result.comesAndGoes.join(', ')} passes on one rerun and fails on another: a test that comes and goes is not kept. Nothing was fixed. The files are in ${log.dir}.`, detail);
+      }
       if (debugAttempts >= LIMITS.debugAttempts) {
         const last = problems.length ? `; last problem: ${problems[0]}` : '';
         return finish('failed', `still failing after ${debugAttempts} debug attempts${last}`, detail);
@@ -190,7 +261,7 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       debugAttempts += 1;
       log.step('debugger', `diagnosing (attempt ${debugAttempts}/${LIMITS.debugAttempts})`);
       const { triage, answer, usage } = await runDebugger({
-        root, model: models.debugger, file, context: planContext, files, failures: result.failures, problems,
+        root, model: models.debugger, file, context: planContext, files, failures: result.failures, problems, tried,
       });
       count(usage);
       log.save(`debugger-${debugAttempts}.md`, answer);
@@ -200,15 +271,36 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
         continue;
       }
       log.step('debugger', `${triage.category}: ${triage.rootCause}`);
+      if (triage.fix) tried.push(triage.change);
       const evidence = { file, files, failures: result.failures, context: planContext };
-      if (triage.category !== 'TEST_DEFECT') {
+      // Without a fix, only a cause the debugger places in src/ goes to the verifier; otherwise the debugger is asked again for a fix.
+      if (triage.category !== 'TEST_DEFECT' || (!triage.fix && /src\//.test(`${triage.rootCause} ${triage.change}`))) {
+        const key = `${triage.category}: ${triage.rootCause}`;
+        if (refused?.key === key) {
+          return finish('undecided', `${triage.rootCause} Not confirmed twice, so it stops here: ${refused.reason}`, detail);
+        }
         const decision = await judge.verdict(triage, evidence);
         if (!decision.accepted) {
+          refused = { key, reason: decision.reason };
           problems = [`your ${triage.category} verdict was not accepted: ${decision.reason}`];
           continue;
         }
-        const status = triage.category === 'APP_BUG' ? 'app_bug' : 'environment';
-        return finish(status, `${triage.rootCause} Confirmed: ${decision.reason}`, detail);
+        if (triage.category === 'APP_BUG') {
+          // The test is right and the shop is wrong: the failing test stays in tests/, as the shop's rules require.
+          // Kept only when every planned test fails again on a rerun: a test that passes sometimes is not kept.
+          const again = await runTests(root, file, log.path('report-app-bug-rerun.json'));
+          const failingAgain = new Set(again.failures.map((f) => f.title));
+          const planned = result.failures.filter((f) => isPlanned(checkedPlan, f.title));
+          // A rerun that never reached the shop proves nothing, so the test is not kept.
+          const steady = !isEnvironmentFailure(again) && planned.length > 0 && planned.every((f) => failingAgain.has(f.title));
+          keep = steady;
+          const fate = steady
+            ? 'The test stays in tests/ and fails until the shop is fixed.'
+            : `The test is not kept: no planned test fails on every rerun. The files are in ${log.dir}.`;
+          return finish('app_bug', `${triage.rootCause} Confirmed: ${decision.reason} ${fate}`, detail);
+        }
+        if (triage.category === 'ENVIRONMENT') return finish('environment', `${triage.rootCause} Confirmed: ${decision.reason}`, detail);
+        return finish('diagnosed', `${triage.rootCause} Suggested change: ${triage.change} Confirmed: ${decision.reason}`, detail);
       }
 
       problems = triage.fix ? check(triage.fix, files) : [NO_FILES];
@@ -230,8 +322,9 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
 
     keep = true;
     const note = stillFailing.length > 0 ? `. These tests failed before this run and still do: ${stillFailing.join(', ')}` : '';
-    const what = stillFailing.length > 0 ? `the planned tests in ${file} pass and are` : `${file} passes and is`;
-    return finish('passed', `${what} ready for your review${note}`, {
+    const sometimes = flaky.size > 0 ? `. These tests fail only sometimes, so look at them: ${[...flaky].join(', ')}` : '';
+    const what = stillFailing.length > 0 || flaky.size > 0 ? `the planned tests in ${file} pass and are` : `${file} passes and is`;
+    return finish('passed', `${what} ready for your review${note}${sometimes}`, {
       file,
       passed: result.passed,
       expectationChanges: expectationChanges(existing ?? firstVersion, files),

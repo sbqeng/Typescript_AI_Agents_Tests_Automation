@@ -6,5 +6,7 @@
   "item_name": "name-{id}",
   "item_price": "price-{id}",
   "add_to_cart_button": "add-{id}",
-  "remove_button": "remove-{id}"
+  "remove_button": "remove-{id}",
+  "stock_label": "stock-{id}",
+  "sold_out_button": "sold-out-{id}"
 }
