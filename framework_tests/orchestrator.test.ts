@@ -307,6 +307,13 @@ describe('orchestrate', () => {
     nothingLeft();
   });
 
+  it('removes a site-bug test when the rerun fails in the file itself, not in the planned test', async () => {
+    const loading = { title: 'loading the test file', error: 'x' };
+    const { outcome } = run({ executor: [block(1)], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'received 0.8 breaks the rule')] }, [RED, ...reruns(), { passed: 0, failures: [loading] }]);
+    expect(await outcome).toMatchObject({ status: 'app_bug', message: expect.stringContaining('is not kept') });
+    nothingLeft();
+  });
+
   it('stops without a debugger call when a planned test comes and goes', async () => {
     const { outcome, models } = run({ executor: [block(0.8)] }, [RED, GREEN]);
     expect(await outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('comes and goes') });

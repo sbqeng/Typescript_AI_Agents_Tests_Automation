@@ -173,13 +173,12 @@ Ctrl+C stops the run at any moment, and both files are put back as they were.
 | ✅ `passed` | The test passes and is in `tests/` | Review it (step 5) |
 | ⛔ `blocked` | A page object lacks something, and it really doesn't exist | Add it to `src/pages/`, run again |
 | 🚫 `not_allowed` | No test may do this, e.g. open another site. The reason is shown | Change the goal |
-| 🐞 `app_bug` | The debugger blamed the site, and the verifier confirmed it | Check the site yourself |
+| 🐞 `app_bug` | The debugger blamed the site, and the verifier confirmed it. A failing planned test stays in `tests/` only if it fails again on a rerun; otherwise it is removed | Check the site yourself. Read the message for which one happened |
 | 🌐 `environment` | A network or browser problem. The error is shown | Check the address in it first, then the network |
 | ✅ `already_covered` | An existing test covers the goal, confirmed by the verifier. Nothing was written. Exit code 0 | Read the test it names |
 | ❓ `needs_input` | The goal leaves open which result is right. The question is shown, and the run wrote nothing. Exit code 0 | Answer the question, then run again |
 | 🛠 `diagnosed` | The cause is in `src/`, confirmed by the verifier. The change is shown, not made | Make the change in `src/` |
 | 🤔 `undecided` | The same cause was not confirmed twice. Nothing was changed | Read both opinions in the message |
-| 🐞 `app_bug` also | A failing test that the verifier confirms as a site bug stays in `tests/` if it fails again on a rerun; otherwise it is removed | Read the message for which one happened |
 | 📝 `invalid_plan` | No usable plan in 2 attempts | Reword the goal |
 | 📝 `rejected` | No file passed the checks in 3 attempts | Read `executor-N-problems.txt` |
 | ❌ `failed` | Still failing after 3 debug rounds | Read `debugger-N.md` and `verifier-N.json` |
