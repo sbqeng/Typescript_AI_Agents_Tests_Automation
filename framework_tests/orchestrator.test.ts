@@ -397,6 +397,16 @@ describe('orchestrate', () => {
       expect(saved().params).toContain('  b: { x: 1 }');
     });
 
+    it('does not keep a site-bug test when only an old test fails', async () => {
+      put();
+      const code = `${CODE}\ntest.each('old', async ({ data }) => {\n  expect(data.x).toBe(1);\n});\n`;
+      fs.writeFileSync(target(), code);
+      fs.writeFileSync(valuesFile(), params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n'));
+      const red = { passed: 0, failures: [old('old: a')] };
+      const { outcome } = run({ executor: [yaml(`${params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n')}  b: { x: 1 }\n`)], debugger: [triage('APP_BUG')], verifier: [verdict(true, 'the old test is wrong')] }, [{ passed: 1, failures: [] }, red, ...Array<TestRun>(LIMITS.flakyReruns).fill(red)]);
+      expect(await outcome).toMatchObject({ status: 'app_bug', message: expect.stringContaining('is not kept') });
+    });
+
     it('calls the debugger when an old test fails on every rerun', async () => {
       const red = { passed: 1, failures: [old('old: a')] };
       const fix = triage('TEST_DEFECT', yaml(`${params(0.8, '\n# Rule: Old.\nold:\n  a: { x: 1 }\n')}  b: { x: 1 }\n`));

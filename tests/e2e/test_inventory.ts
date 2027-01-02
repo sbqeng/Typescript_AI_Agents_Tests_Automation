@@ -83,17 +83,14 @@ test.each('the cart stops at the sheets left', async ({ loggedInInventoryPage, d
   await expect(cartPage.header.cartBadge).toHaveText(data.quantity);
 });
 
-test('ordering the last sheets sells a pattern out', async ({ loggedInInventoryPage, data }) => {
-  await loggedInInventoryPage.addToCart(data.product);
-  const cartPage = await loggedInInventoryPage.header.goToCart();
-  await cartPage.increase(data.product, data.plus);
-  const infoPage = await cartPage.goToCheckout();
-  await infoPage.fillInfo({ firstName: data.firstName, lastName: data.lastName, postalCode: data.postalCode });
-  const overviewPage = await infoPage.continueToOverview();
-  const completePage = await overviewPage.finish();
+test('ordering the last sheets gives an order number', async ({ loggedInInventoryPage, data }) => {
+  const completePage = await loggedInInventoryPage.orderMore(data.product, data.plus, { firstName: data.firstName, lastName: data.lastName, postalCode: data.postalCode });
 
   await expect(completePage.orderNumber).toHaveText(data.orderNumber);
+});
 
+test('ordering the last sheets sells a pattern out', async ({ loggedInInventoryPage, data }) => {
+  const completePage = await loggedInInventoryPage.orderMore(data.product, data.plus, { firstName: data.firstName, lastName: data.lastName, postalCode: data.postalCode });
   const inventoryPage = await completePage.backToInventory();
 
   await expect(inventoryPage.stockLabel(data.product)).toHaveText(data.label);

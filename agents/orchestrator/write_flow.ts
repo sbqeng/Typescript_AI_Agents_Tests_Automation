@@ -290,11 +290,12 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
           // Kept only when every planned test fails again on a rerun: a test that passes sometimes is not kept.
           const again = await runTests(root, file, log.path('report-app-bug-rerun.json'));
           const failingAgain = new Set(again.failures.map((f) => f.title));
-          const steady = result.failures.filter((f) => isPlanned(checkedPlan, f.title)).every((f) => failingAgain.has(f.title));
+          const planned = result.failures.filter((f) => isPlanned(checkedPlan, f.title));
+          const steady = planned.length > 0 && planned.every((f) => failingAgain.has(f.title));
           keep = steady;
           const fate = steady
             ? 'The test stays in tests/ and fails until the shop is fixed.'
-            : `The test is not kept: it passed on a rerun. The files are in ${log.dir}.`;
+            : `The test is not kept: no planned test fails on every rerun. The files are in ${log.dir}.`;
           return finish('app_bug', `${triage.rootCause} Confirmed: ${decision.reason} ${fate}`, detail);
         }
         if (triage.category === 'ENVIRONMENT') return finish('environment', `${triage.rootCause} Confirmed: ${decision.reason}`, detail);
