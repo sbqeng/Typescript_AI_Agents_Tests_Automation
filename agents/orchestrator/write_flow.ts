@@ -113,7 +113,7 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   }
   if (!plan) return finish('invalid_plan', planProblems.join('; '));
   const judge = makeJudge({ root, model: models.verifier, log, count });
-  if (plan.tests.length === 0) {
+  if (plan.tests.length === 0 && plan.missingApi.length === 0) {
     const existing = readTestFiles(root, plan.file);
     const decision = await judge.covers(plan.alreadyCovered, goal, { file: plan.file, files: existing!, failures: [], context: '' });
     if (!decision.accepted) {
@@ -260,7 +260,8 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       log.step('debugger', `${triage.category}: ${triage.rootCause}`);
       if (triage.fix) tried.push(triage.change);
       const evidence = { file, files, failures: result.failures, context: planContext };
-      if (triage.category !== 'TEST_DEFECT' || !triage.fix) {
+      // Without a fix, only a cause the debugger places in src/ goes to the verifier; otherwise the executor is asked again.
+      if (triage.category !== 'TEST_DEFECT' || (!triage.fix && /src\//.test(`${triage.rootCause} ${triage.change}`))) {
         const key = `${triage.category}: ${triage.rootCause}`;
         if (refused?.key === key) {
           return finish('undecided', `${triage.rootCause} Not confirmed twice, so it stops here: ${refused.reason}`, detail);
