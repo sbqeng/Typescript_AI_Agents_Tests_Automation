@@ -113,7 +113,7 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   }
   if (!plan) return finish('invalid_plan', planProblems.join('; '));
   const judge = makeJudge({ root, model: models.verifier, log, count });
-  if (plan.tests.length === 0 && plan.missingApi.length === 0) {
+  if (plan.tests.length === 0 && plan.alreadyCovered && plan.missingApi.length === 0) {
     const existing = readTestFiles(root, plan.file);
     const decision = await judge.covers(plan.alreadyCovered, goal, { file: plan.file, files: existing!, failures: [], context: '' });
     if (!decision.accepted) {

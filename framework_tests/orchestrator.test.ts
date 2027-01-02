@@ -291,6 +291,13 @@ describe('orchestrate', () => {
     expect(saved()).toEqual({ code: CODE, params: params(0.8) });
   });
 
+  it('stays blocked, without a verifier call, when a goal needs page-object members', async () => {
+    const plan = JSON.stringify({ ...PLAN, tests: [], missingApi: ['SiteHeader.teleport'] });
+    const { outcome, models } = run({ planner: [plan] }, []);
+    expect(await outcome).toMatchObject({ status: 'blocked', message: expect.stringContaining('SiteHeader.teleport') });
+    expect(models.verifier.doGenerateCalls).toHaveLength(0);
+  });
+
   it('stops with invalid_plan when the verifier does not confirm that the test covers the goal', async () => {
     put();
     const covered = JSON.stringify({ ...PLAN, tests: [], alreadyCovered: 'rounds tax: ten' });
