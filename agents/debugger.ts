@@ -39,6 +39,8 @@ export interface DebuggerInput {
   failures: TestFailure[];
   /** Why the previous fix was rejected before it could be run. */
   problems: string[];
+  /** Fixes proposed in earlier rounds: do not propose them again. */
+  tried?: string[];
 }
 
 const MAX_FAILURES = 5;
@@ -57,7 +59,7 @@ export function brief(error: string): string {
   return own ? `${once}\nat ${own}` : once;
 }
 /** The page is worth its tokens only when something was not found on it. A wrong value is already in the error. */
-const NOT_FOUND = /element\(s\) not found|timeout( of)? \d+ms exceeded/i;
+const NOT_FOUND = /element\(s\) not found|timeout( of)? \d+ms exceeded|Received: (0|hidden|\[\])\s*$/im;
 const plain = (page: string): string => page.replace(/ \[(ref=\w+|cursor=pointer)\]/g, '');
 
 /** Playwright's errors as an agent reads them: the first few, each cut to a readable length. */
@@ -81,7 +83,7 @@ export function showFailures(failures: TestFailure[]): string {
 }
 
 /** Debugger: classifies a failure and, only for a test defect, proposes corrected files. */
-export async function runDebugger({ root, model, file, context, files, failures, problems }: DebuggerInput) {
+export async function runDebugger({ root, model, file, context, files, failures, problems, tried = [] }: DebuggerInput) {
   const { text, usage } = await generateText({
     model,
     maxOutputTokens: LIMITS.maxOutputTokens,
@@ -98,6 +100,9 @@ export async function runDebugger({ root, model, file, context, files, failures,
       `Playwright reported ${failures.length} failure(s):\n${showFailures(failures)}`,
       ...(problems.length
         ? [`Your previous fix was not accepted:\n${problems.map((p) => `- ${p}`).join('\n')}`]
+        : []),
+      ...(tried.length
+        ? [`Already proposed in earlier rounds, and the test still failed with each. Do not propose these again:\n${tried.map((t) => `- ${t}`).join('\n')}`]
         : []),
     ].join('\n\n'),
     tools: readOnlyTools(root),

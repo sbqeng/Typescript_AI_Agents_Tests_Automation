@@ -18,6 +18,7 @@ export type DebugStatus =
   | 'fixed' // the same, and saved because of --fix
   | 'diagnosed' // the cause is outside the test file, so there is no fix to try
   | 'not_fixed' // no fix passed every run
+  | 'undecided' // the verifier did not confirm the same cause twice: nothing was changed
   | 'app_bug'
   | 'environment';
 
@@ -153,6 +154,8 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
   process.once('exit', removeTemporary);
   try {
     let problems: string[] = [];
+    const tried: string[] = [];
+    let refused: { key: string; reason: string } | undefined;
     for (let round = 1; round <= LIMITS.debugAttempts; round += 1) {
       // 2. Debugger: the cause and a proposed fix
       log.step('debugger', `diagnosing (round ${round}/${LIMITS.debugAttempts})`);
@@ -163,6 +166,7 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
         files: original,
         failures: evidence.failures,
         problems,
+        tried,
         context: [
           ...facts,
           'Change nothing else in its two files. Its rule is its name and its # Rule: comment, which stays as it is. A flaky case usually means a missing wait or an unstable value.',
@@ -178,10 +182,16 @@ export async function debugTest({ root, test, runs, save, models, log, runTests 
         continue;
       }
       log.step('debugger', `${triage.category}: ${triage.rootCause}`);
+      if (triage.fix) tried.push(triage.change);
       if (triage.category !== 'TEST_DEFECT' || !triage.fix) {
         // Each of these ends the run without a fix, so the orchestrator checks it first.
+        const key = `${triage.category}: ${triage.rootCause}`;
+        if (refused?.key === key) {
+          return finish('undecided', `${triage.rootCause} Not confirmed twice, so it stops here: ${refused.reason}`, { file });
+        }
         const decision = await judge.verdict(triage, evidence);
         if (!decision.accepted) {
+          refused = { key, reason: decision.reason };
           problems = [`your verdict was not accepted: ${decision.reason}`];
           continue;
         }

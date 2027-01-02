@@ -194,13 +194,22 @@ describe('orchestrate', () => {
     expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('every error comes from the test code');
   });
 
+  it('tells the debugger which fixes it already proposed', async () => {
+    const { outcome, models } = run(
+      { executor: [block(1)], debugger: [triage('TEST_DEFECT', block(0.8)), triage('APP_BUG')], verifier: [verdict(true, 'the fix is right'), verdict(true, 'received 0.8 breaks the rule')] },
+      [RED, RED],
+    );
+    expect(await outcome).toMatchObject({ status: 'app_bug' });
+    expect(JSON.stringify(models.debugger.doGenerateCalls[1].prompt)).toContain('Do not propose these again:\\n- something');
+  });
+
   it('accepts a network verdict only when an error shows a network problem', async () => {
     const slow = { passed: 0, failures: [{ title: 'rounds tax: ten', error: 'page.goto: Timeout 30000ms exceeded' }] };
     expect(await run({ executor: [block(0.8)], debugger: [triage('ENVIRONMENT')] }, [slow]).outcome).toMatchObject({ status: 'environment' });
 
     const limit = LIMITS.debugAttempts;
     const { outcome } = run({ executor: [block(1)], debugger: Array(limit).fill(triage('ENVIRONMENT')) }, [RED]);
-    expect(await outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('no failure shows one') });
+    expect(await outcome).toMatchObject({ status: 'undecided', message: expect.stringContaining('no failure shows one') });
   });
 
   it('does not run a fix that changes an expected value unless the verifier confirms it', async () => {
