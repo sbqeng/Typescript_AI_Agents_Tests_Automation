@@ -102,7 +102,7 @@ export async function runDebugger({ root, model, file, context, files, failures,
         ? [`Your previous fix was not accepted:\n${problems.map((p) => `- ${p}`).join('\n')}`]
         : []),
       ...(tried.length
-        ? [`Already proposed in earlier rounds, and the test still failed with each. Do not propose these again:\n${tried.map((t) => `- ${t}`).join('\n')}`]
+        ? [`Already proposed in earlier rounds. Do not propose these again:\n${tried.map((t) => `- ${t}`).join('\n')}`]
         : []),
     ].join('\n\n'),
     tools: readOnlyTools(root),
