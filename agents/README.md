@@ -409,6 +409,8 @@ the test.
 | 🤔 `undecided` | The same cause was not confirmed twice. Nothing was changed | Read both opinions in the message |
 | 🌐 `environment` | Network or browser problem. The error is shown | Check the address in it first, then the network |
 
+> Exit code 0 also covers `already_covered` and `needs_input`, where nothing was written. Check the status, not only the exit code.
+
 **Only a passing test stays in `tests/`, with one exception:** a site bug the verifier confirms (`app_bug`) stays, failing, when a planned test fails on every rerun. When the file existed already, its old tests run first. Those that
 fail already are named in the result and left as they are, without a Claude call. An old test that fails only after the change, and that the plan doesn't touch, runs again
 up to 3 times without a Claude call. If it passes once, it fails only sometimes: the result names it and the new

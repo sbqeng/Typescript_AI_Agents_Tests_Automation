@@ -314,6 +314,22 @@ describe('orchestrate', () => {
     nothingLeft();
   });
 
+  it('ends as diagnosed when the verifier confirms a test defect whose cause is in src/', async () => {
+    const inSrc = 'CATEGORY: TEST_DEFECT\nROOT_CAUSE: the page object in src/pages/cart_page.ts returns the wrong total\nCHANGE: something\n';
+    const { outcome, models } = run({ executor: [block(1)], debugger: [inSrc], verifier: [verdict(true, 'the page object is wrong')] }, [RED]);
+    expect(await outcome).toMatchObject({ status: 'diagnosed' });
+    expect(models.verifier.doGenerateCalls).toHaveLength(1);
+  });
+
+  it('asks the debugger again when a test defect has no fix and its cause is not in src/', async () => {
+    const noSrc = 'CATEGORY: TEST_DEFECT\nROOT_CAUSE: the expected total is written as 1 instead of 0.8\nCHANGE: something\n';
+    const { outcome, models } = run({ executor: [block(1)], debugger: [noSrc, triage('TEST_DEFECT', block(0.8))], verifier: [verdict(true, 'the plan expects 0.8')] }, [RED, ...reruns(), GREEN]);
+    expect(await outcome).toMatchObject({ status: 'passed', debugAttempts: 2 });
+    // The only verifier call is for the changed expected value of the fix, not for the first answer.
+    expect(models.verifier.doGenerateCalls).toHaveLength(1);
+    expect(JSON.stringify(models.verifier.doGenerateCalls[0].prompt)).toContain('0.8');
+  });
+
   it('stops without a debugger call when a planned test comes and goes', async () => {
     const { outcome, models } = run({ executor: [block(0.8)] }, [RED, GREEN]);
     expect(await outcome).toMatchObject({ status: 'failed', message: expect.stringContaining('comes and goes') });

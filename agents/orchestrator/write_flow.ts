@@ -273,7 +273,7 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
       log.step('debugger', `${triage.category}: ${triage.rootCause}`);
       if (triage.fix) tried.push(triage.change);
       const evidence = { file, files, failures: result.failures, context: planContext };
-      // Without a fix, only a cause the debugger places in src/ goes to the verifier; otherwise the executor is asked again.
+      // Without a fix, only a cause the debugger places in src/ goes to the verifier; otherwise the debugger is asked again for a fix.
       if (triage.category !== 'TEST_DEFECT' || (!triage.fix && /src\//.test(`${triage.rootCause} ${triage.change}`))) {
         const key = `${triage.category}: ${triage.rootCause}`;
         if (refused?.key === key) {
