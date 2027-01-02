@@ -39,6 +39,9 @@ export const TestPlanSchema = z.object({
   missingApi: z
     .array(z.string())
     .describe('Page-object members the goal needs that are NOT in the library index. Empty when nothing is missing.'),
+  alreadyCovered: z
+    .string()
+    .describe('Only when no test is needed: the exact title of the existing test or case that already covers the goal, as the file lists it, e.g. "the product page shows the product: Sage Subway". Empty otherwise.'),
   notAllowed: z
     .string()
     .describe('Why no test may do what the goal asks, e.g. "it opens another site". Empty when the goal is allowed.'),
@@ -52,7 +55,7 @@ export function validatePlan(plan: TestPlan): string[] {
   if (!new RegExp(`^tests/${plan.tier}/test_[a-z0-9_]+\\.ts$`).test(plan.file)) {
     problems.push(`file '${plan.file}' must look like tests/${plan.tier}/test_<name>.ts`);
   }
-  if (plan.tests.length === 0 && plan.missingApi.length === 0) problems.push('the plan has no tests');
+  if (plan.tests.length === 0 && plan.missingApi.length === 0 && !plan.alreadyCovered) problems.push('the plan has no tests');
   for (const t of plan.tests) {
     for (const name of [t.name, ...t.cases.map((c) => c.id)]) {
       if (!NAME.test(name)) problems.push(`the name '${name}' must be plain words without ':', like 'invalid login'`);

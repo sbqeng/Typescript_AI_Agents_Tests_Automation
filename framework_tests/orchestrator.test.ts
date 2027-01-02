@@ -30,6 +30,7 @@ const PLAN: TestPlan = {
     steps: ['Calculate', 'Assert'],
   }],
   missingApi: [],
+  alreadyCovered: '',
   notAllowed: '',
 };
 
@@ -268,6 +269,32 @@ describe('orchestrate', () => {
     const gaveUp = run({ planner: [cutOff, ''] }, []);
     expect(await gaveUp.outcome).toMatchObject({ status: 'invalid_plan' });
     expect(fs.readFileSync(path.join(gaveUp.log.dir, 'plan-1-unreadable.txt'), 'utf8')).toBe(cutOff);
+  });
+
+  it('stops after one call when an existing test already covers the goal', async () => {
+    put();
+    const covered = JSON.stringify({ ...PLAN, tests: [], alreadyCovered: 'rounds tax: ten' });
+    const { outcome, models } = run({ planner: [covered] }, []);
+    expect(await outcome).toMatchObject({ status: 'already_covered', file: FILE });
+    expect(models.planner.doGenerateCalls).toHaveLength(1);
+    expect(models.executor.doGenerateCalls).toHaveLength(0);
+    expect(saved()).toEqual({ code: CODE, params: params(0.8) });
+  });
+
+  it('sends back a plan that names a title the file does not have', async () => {
+    put();
+    const wrong = JSON.stringify({ ...PLAN, tests: [], alreadyCovered: 'rounding: ten' });
+    const { outcome, models } = run({ planner: [wrong, JSON.stringify({ ...PLAN, tests: [], alreadyCovered: 'rounds tax: ten' })] }, []);
+    expect(await outcome).toMatchObject({ status: 'already_covered' });
+    expect(JSON.stringify(models.planner.doGenerateCalls[1].prompt)).toContain('is not a test or case title');
+  });
+
+  it('asks again when the executor changes nothing', async () => {
+    put();
+    const more = yaml(params(0.8, '  twenty: { subtotal: 20, expected: 1.6 }\n'));
+    const { outcome, models } = run({ executor: [block(0.8), more] }, [GREEN, GREEN]);
+    expect(await outcome).toMatchObject({ status: 'passed' });
+    expect(JSON.stringify(models.executor.doGenerateCalls[1].prompt)).toContain('the files are unchanged');
   });
 
   it('refuses a plan that points outside tests/', async () => {

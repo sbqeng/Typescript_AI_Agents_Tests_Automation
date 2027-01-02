@@ -13,6 +13,7 @@ import { makeJudge } from './decide';
 
 export type Status =
   | 'passed' // the test passes and is in tests/
+  | 'already_covered' // an existing test already covers the goal: nothing was written
   | 'not_allowed' // no test may do what the goal asks, e.g. open another site
   | 'blocked' // the page objects lack something the goal needs
   | 'invalid_plan' // the planner never produced a usable plan
@@ -40,6 +41,18 @@ export interface OrchestratorInput {
   log: RunLog;
   runTests?: RunTests;
 }
+
+/** The planner said an existing test covers the goal: the named title must really be in that file. */
+function coveredProblems(root: string, plan: TestPlan): string[] {
+  if (plan.tests.length > 0 || !plan.alreadyCovered) return [];
+  const existing = readTestFiles(root, plan.file);
+  if (!existing) return [`alreadyCovered names ${plan.file}, which does not exist`];
+  const titles = new Set(outlineTests(existing).flatMap(titlesOf));
+  return titles.has(plan.alreadyCovered) ? [] : [`alreadyCovered "${plan.alreadyCovered}" is not a test or case title in ${plan.file}: copy the title exactly`];
+}
+
+/** Whether the executor changed nothing: the same code and values as the files before. */
+const unchanged = (files: TestFiles, before: TestFiles): boolean => files.code === before.code && files.params === before.params;
 
 const NO_FILES = 'the answer has no complete ```ts or ```yaml code block';
 
@@ -90,12 +103,16 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
           ...alreadyInLibrary(root, result.plan.missingApi).map(
             (entry) => `missingApi lists ${entry}, which already exists in src/: use it, and list only what is really missing`,
           ),
+          ...coveredProblems(root, result.plan),
         ]
       : ['the answer was not valid JSON matching the plan schema'];
     if (planProblems.length === 0) plan = result.plan;
     else log.step('planner', `plan rejected: ${planProblems.join('; ')}`);
   }
   if (!plan) return finish('invalid_plan', planProblems.join('; '));
+  if (plan.tests.length === 0) {
+    return finish('already_covered', `${plan.alreadyCovered} already covers this goal in ${plan.file}. Nothing was written.`, { file: plan.file });
+  }
   if (plan.missingApi.length > 0) {
     return finish('blocked', `add these to src/pages first: ${plan.missingApi.join(', ')}`);
   }
@@ -126,7 +143,11 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     const result = await runExecutor({ root, model: models.executor, plan, existing, previous });
     count(result.usage);
     log.save(`executor-${attempt}.md`, result.answer);
-    const problems = result.files ? check(result.files, existing) : [NO_FILES];
+    const problems = !result.files
+      ? [NO_FILES]
+      : existing && unchanged(result.files, existing)
+        ? ['the files are unchanged: add the planned cases, or answer with alreadyCovered when a test already has them']
+        : check(result.files, existing);
     if (problems.length === 0) {
       files = result.files;
       log.step('checks', 'conventions, plan and types OK');
