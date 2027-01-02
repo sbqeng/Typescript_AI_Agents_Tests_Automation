@@ -283,17 +283,25 @@ describe('orchestrate', () => {
   it('stops after one call when an existing test already covers the goal', async () => {
     put();
     const covered = JSON.stringify({ ...PLAN, tests: [], alreadyCovered: 'rounds tax: ten' });
-    const { outcome, models } = run({ planner: [covered] }, []);
+    const { outcome, models } = run({ planner: [covered], verifier: [verdict(true, 'the rule checks the price')] }, []);
     expect(await outcome).toMatchObject({ status: 'already_covered', file: FILE });
     expect(models.planner.doGenerateCalls).toHaveLength(1);
+    expect(models.verifier.doGenerateCalls).toHaveLength(1);
     expect(models.executor.doGenerateCalls).toHaveLength(0);
     expect(saved()).toEqual({ code: CODE, params: params(0.8) });
+  });
+
+  it('stops with invalid_plan when the verifier does not confirm that the test covers the goal', async () => {
+    put();
+    const covered = JSON.stringify({ ...PLAN, tests: [], alreadyCovered: 'rounds tax: ten' });
+    const { outcome } = run({ planner: [covered], verifier: [verdict(false, 'that test checks tax, not the goal')] }, []);
+    expect(await outcome).toMatchObject({ status: 'invalid_plan', message: expect.stringContaining('that test checks tax') });
   });
 
   it('sends back a plan that names a title the file does not have', async () => {
     put();
     const wrong = JSON.stringify({ ...PLAN, tests: [], alreadyCovered: 'rounding: ten' });
-    const { outcome, models } = run({ planner: [wrong, JSON.stringify({ ...PLAN, tests: [], alreadyCovered: 'rounds tax: ten' })] }, []);
+    const { outcome, models } = run({ planner: [wrong, JSON.stringify({ ...PLAN, tests: [], alreadyCovered: 'rounds tax: ten' })], verifier: [verdict(true, 'the rule checks it')] }, []);
     expect(await outcome).toMatchObject({ status: 'already_covered' });
     expect(JSON.stringify(models.planner.doGenerateCalls[1].prompt)).toContain('is not a test or case title');
   });

@@ -34,6 +34,7 @@ import { runVerifier } from '../verifier';
  * | "The site is wrong" (APP_BUG)               | debugger  | code, then the verifier            |
  * | "The cause is in src/" (diagnosed)          | debugger  | the verifier                       |
  * | "No test may do this" (not_allowed)         | planner   | code: does the goal show why?      |
+ * | "Already covered" (already_covered)          | planner   | the verifier                       |
  * | A fix that changes expected values or data  | debugger  | the verifier (npm run agent), the  |
  * |                                             |           | planner (every fix in npm run debug) |
  */
@@ -85,6 +86,12 @@ export function makeJudge({ root, model, log, count }: JudgeInput) {
         triage.category === 'APP_BUG'
           ? `The Debugger says the test is right and the site is wrong (APP_BUG): ${triage.rootCause}`
           : `The Debugger says the test fails because of code outside the test file, under src/: ${triage.rootCause} Suggested change: ${triage.change}`;
+      return ask(claim, evidence);
+    },
+
+    /** The planner's claim that an existing test already covers the goal, so no test is written. */
+    async covers(title: string, goal: string, evidence: Evidence): Promise<Decision> {
+      const claim = `The Planner says the goal "${goal}" is already covered by the existing test or case "${title}" in ${evidence.file}, so no test is needed. Confirm only if that test and its # Rule: check what the goal asks.`;
       return ask(claim, evidence);
     },
 

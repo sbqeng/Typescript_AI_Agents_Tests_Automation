@@ -112,8 +112,14 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
     else log.step('planner', `plan rejected: ${planProblems.join('; ')}`);
   }
   if (!plan) return finish('invalid_plan', planProblems.join('; '));
+  const judge = makeJudge({ root, model: models.verifier, log, count });
   if (plan.tests.length === 0) {
-    return finish('already_covered', `${plan.alreadyCovered} already covers this goal in ${plan.file}. Nothing was written.`, { file: plan.file });
+    const existing = readTestFiles(root, plan.file);
+    const decision = await judge.covers(plan.alreadyCovered, goal, { file: plan.file, files: existing!, failures: [], context: '' });
+    if (!decision.accepted) {
+      return finish('invalid_plan', `the planner's claim that "${plan.alreadyCovered}" covers the goal was not confirmed: ${decision.reason}`, { file: plan.file });
+    }
+    return finish('already_covered', `${plan.alreadyCovered} already covers this goal in ${plan.file}. Nothing was written. Confirmed: ${decision.reason}`, { file: plan.file });
   }
   if (plan.missingApi.length > 0) {
     return finish('blocked', `add these to src/pages first: ${plan.missingApi.join(', ')}`);
@@ -173,7 +179,6 @@ export async function orchestrate({ root, goal, models, log, runTests = runPlayw
   if (!files) return finish('rejected', `no version passed the checks: ${previous?.problems.slice(0, 3).join('; ')}`);
 
   // 4. Run, and debug until green or out of attempts
-  const judge = makeJudge({ root, model: models.verifier, log, count });
   const planContext = `The plan:\n${JSON.stringify(plan, null, 2)}`;
   const tried: string[] = [];
   let refused: { key: string; reason: string } | undefined;
